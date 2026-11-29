@@ -31,6 +31,18 @@ contracts = [
         },
     ),
     (
+        Path("docs/platform/openapi/media-lifecycle-v1.yaml"),
+        "Testagram Data Centre Media Lifecycle API",
+        {
+            "/internal/v1/media/readyz",
+            "/internal/v1/media/upload-url",
+            "/internal/v1/media/verify",
+            "/internal/v1/media/status",
+            "/internal/v1/media/download-url",
+            "/internal/v1/media/delete",
+        },
+    ),
+    (
         Path("docs/platform/openapi/identity-evidence-v1.yaml"),
         "Testagram Data Centre Identity Evidence API",
         {
@@ -83,6 +95,21 @@ for route, handler in identity_handlers.items():
     expected_registration = f'mux.HandleFunc("{route}",{handler})'
     if expected_registration not in normalized_media_source:
         raise AssertionError(f"identity-evidence OpenAPI route is not registered by its provider: {route}")
+media_source = Path("backend/services/media/main.go").read_text(encoding="utf-8")
+normalized_media_source = "".join(media_source.split())
+media_handlers = {
+    "/internal/v1/media/readyz": "s.mediaReady",
+    "/internal/v1/media/upload-url": "s.uploadURL",
+    "/internal/v1/media/verify": "s.verify",
+    "/internal/v1/media/status": "s.status",
+    "/internal/v1/media/download-url": "s.downloadURL",
+    "/internal/v1/media/delete": "s.delete",
+}
+for route, handler in media_handlers.items():
+    expected_registration = f'mux.HandleFunc("{route}",{handler})'
+    if expected_registration not in normalized_media_source:
+        raise AssertionError(f"media lifecycle OpenAPI route is not registered by its provider: {route}")
+
 identity_tests = Path("backend/services/media/main_test.go").read_text(encoding="utf-8")
 for test in (
     "TestIdentityEvidenceNamespaceRequiresDedicatedRoute",
