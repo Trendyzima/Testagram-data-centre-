@@ -167,3 +167,15 @@ This repository is one component of a single Testagram product. The shared owner
 **Shared integration references:** [Seven-repository ownership and request flow](https://github.com/Trendyzima/testagram-api/blob/main/docs/architecture/service-ownership.md) · [Locked end-to-end acceptance gates](https://github.com/Trendyzima/testagram-api/blob/main/docs/integration/locked-seven-repository-acceptance.md) · [Machine-readable service registry](https://github.com/Trendyzima/testagram-api/blob/main/contracts/registry/services.json)
 
 Keep the ownership boundaries intact: Flutter calls only the public Backend API and approved media URLs; Backend remains the authority for user identity and product authorization; Data Centre owns storage mechanics; CDN transports bytes but does not authorize access; Federation owns protocol state but not local accounts or canonical posts; Algorithm ranks but does not authorize or hydrate product records. Never place private service credentials, database credentials or storage-provider keys in client code.
+
+
+## InstaBox sleep and recovery contract
+
+The canonical cross-organ contract is maintained by the Testagram API control plane: [InstaBox wake/recovery v1](https://github.com/Trendyzima/testagram-api/blob/main/contracts/operations/instabox-wake-recovery-v1.json).
+
+- Public user activity wakes the exact approved machine at the always-available API/CDN edge. Data Centre containers must not hold InstaBox provider credentials or call provider lifecycle endpoints.
+- A container restart is not a job restart policy: storage, video, notification and maintenance work must be represented durably in their owning database/outbox before acknowledging the request or event.
+- Keep stable event/job IDs, transactional state changes, leases, bounded retries and observable terminal/dead-letter state. A worker must not acknowledge a job before its durable effect or durable retry state is committed.
+- Distinguish process liveness from dependency readiness. `/healthz` is not proof that PostgreSQL, object storage or the relevant worker is ready; use the service's `/readyz`/healthcheck and dependency-specific evidence.
+- On a transient Backend/database/provider interruption, preserve the job and retry after dependencies recover. Do not manufacture success, drop the event, duplicate media deletion/transcoding/notification effects, or create a parallel provider-wake loop.
+- Production acceptance must include a real machine cold-start followed by media/notification outbox reconciliation and a restart/retry test; Compose healthchecks and CI are supporting evidence only.
