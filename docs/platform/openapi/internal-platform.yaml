@@ -16,6 +16,7 @@ tags:
 paths:
   /healthz:
     get:
+      operationId: platformLiveness
       tags: [Health]
       summary: Liveness probe
       security: []
@@ -23,6 +24,7 @@ paths:
         '200': {description: Process is alive}
   /readyz:
     get:
+      operationId: platformReadiness
       tags: [Health]
       summary: Readiness probe; requires PostgreSQL
       security: []
@@ -31,6 +33,7 @@ paths:
         '503': {description: Required dependency unavailable}
   /metrics:
     get:
+      operationId: platformMetrics
       tags: [Health]
       summary: Prometheus metrics
       security: []
@@ -38,7 +41,9 @@ paths:
         '200': {description: Prometheus text exposition format}
   /v1/config/set:
     post:
+      operationId: setFeatureFlag
       tags: [Configuration]
+      summary: Insert or update a private feature flag
       security: [{InternalBearer: []}]
       requestBody:
         required: true
@@ -52,7 +57,9 @@ paths:
         '503': {description: Database unavailable}
   /v1/config/{key}:
     get:
+      operationId: getPublicFeatureFlag
       tags: [Configuration]
+      summary: Read a public enabled feature flag
       security: []
       parameters:
         - in: path
@@ -70,7 +77,9 @@ paths:
         '503': {description: Database unavailable}
   /v1/events:
     post:
+      operationId: ingestPlatformEvent
       tags: [Events and audit]
+      summary: Store a platform event
       security: [{InternalBearer: []}]
       requestBody:
         required: true
@@ -84,7 +93,9 @@ paths:
         '503': {description: Database unavailable}
   /v1/audit:
     post:
+      operationId: ingestAuditEvent
       tags: [Events and audit]
+      summary: Store an audit record
       security: [{InternalBearer: []}]
       requestBody:
         required: true
