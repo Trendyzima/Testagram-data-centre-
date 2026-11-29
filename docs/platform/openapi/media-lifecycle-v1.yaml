@@ -7,9 +7,11 @@ info:
     authorization authority. Data Centre owns provider credentials, object
     verification, placement, replication and deletion. This contract is
     intentionally not a public client API.
-description: |
-  Deployment note: host these routes on a dedicated private media service. Do not
-  mount them on the platform feature-flag service or the node control-plane API.
+    Deployment note: host these routes on a dedicated private media service. Do not
+    mount them on the platform feature-flag service or the node control-plane API.
+servers:
+  - url: http://media:8096
+    description: Private Docker network only; never expose this listener publicly.
 security:
   # Both requirements are mandatory; separate list entries would mean OR.
   - BackendBearer: []
