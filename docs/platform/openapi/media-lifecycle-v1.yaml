@@ -15,6 +15,27 @@ security:
   - BackendBearer: []
     ApiVersion: []
 paths:
+  /internal/v1/media/readyz:
+    get:
+      operationId: getMediaReadiness
+      summary: Authenticated readiness of the dedicated media lifecycle service
+      description: Confirms the media service and its dedicated metadata database are reachable. This is an operational readiness probe, not proof that every object-store provider is accepting writes.
+      responses:
+        '200':
+          description: Media service and metadata database are ready
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, namespace]
+                properties:
+                  status: { type: string, const: ready }
+                  namespace: { type: string, const: media }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /internal/v1/media/upload-url:
     post:
       operationId: createMediaUploadURL
