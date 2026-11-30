@@ -213,7 +213,7 @@ func runOneMediaCleanupWithMedia(ctx context.Context, db *pgxpool.Pool, root str
 			_ = videomedia.Remove(root, videoID)
 			_, updateErr := db.Exec(ctx, "update testagram_video.video_media_cleanup_jobs set status='pending',attempts=greatest(attempts-1,0),available_at=now()+interval '1 minute',lease_until=null,last_error='durable media client is disabled; cleanup deferred',updated_at=now() where video_id=$1", videoID)
 			if updateErr != nil { return true, updateErr }
-			return true, fmt.Errorf("durable cleanup for video %s deferred until media client is enabled", videoID)
+			return true, nil
 		}
 	}
 	var removeErr error
