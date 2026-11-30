@@ -21,11 +21,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/Trendyzima/Testagram-data-centre-/internal/videomedia"
 )
 
 type server struct {
 	db                *pgxpool.Pool
+	media             *videomedia.Client
+	registration      *videomedia.RegistrationClient
 	mediaDir          string
+	publicCDNBaseURL  string
 	authJWTSecret     []byte
 	signKey           []byte
 	uploadSlots       chan struct{}
@@ -57,8 +61,20 @@ func main() {
 	if len(nativeAuthSecret) < 32 {
 		log.Fatal("TESTAGRAM_AUTH_JWT_SECRET must contain at least 32 characters")
 	}
+	var mediaClient *videomedia.Client
+	var registrationClient *videomedia.RegistrationClient
+	if enabled, err := strconv.ParseBool(env("VIDEO_DURABLE_MEDIA_ENABLED", "false")); err != nil { log.Fatal("VIDEO_DURABLE_MEDIA_ENABLED must be true or false") } else if enabled {
+		mediaClient, err = videomedia.New(mustEnv("VIDEO_MEDIA_API_URL"), mustEnv("VIDEO_MEDIA_INTERNAL_TOKEN"), nil)
+		if err != nil { log.Fatal(err) }
+		registrationClient, err = videomedia.NewRegistration(mustEnv("VIDEO_MEDIA_REGISTRATION_URL"), mustEnv("VIDEO_MEDIA_REGISTRATION_TOKEN"), nil)
+		if err != nil { log.Fatal(err) }
+	}
+	publicCDNBaseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("VIDEO_PUBLIC_CDN_BASE_URL")), "/")
+	if mediaClient != nil && !strings.HasPrefix(publicCDNBaseURL, "https://") {
+		log.Fatal("VIDEO_PUBLIC_CDN_BASE_URL must be an HTTPS origin when durable video media is enabled")
+	}
 	s := &server{
-		db: db, mediaDir: mediaDir,
+		db: db, media: mediaClient, registration: registrationClient, mediaDir: mediaDir, publicCDNBaseURL: publicCDNBaseURL,
 		authJWTSecret: []byte(nativeAuthSecret),
 		signKey: []byte(mustEnv("VIDEO_SIGNING_SECRET")), uploadSlots: make(chan struct{}, 2),
 		accountQuotaBytes: accountQuotaBytes, minFreeBytes: minFreeBytes,
@@ -88,6 +104,11 @@ func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 	if err := s.db.Ping(r.Context()); err != nil {
 		http.Error(w, "database unavailable", 503)
 		return
+	}
+	if s.media != nil {
+		if err := s.media.Ready(r.Context()); err != nil { http.Error(w, "durable media unavailable", 503); return }
+		if s.publicCDNBaseURL == "" || s.registration == nil { http.Error(w, "public CDN registration unavailable", 503); return }
+		if err := s.registration.Ready(r.Context()); err != nil { http.Error(w, "Backend CDN registration unavailable", 503); return }
 	}
 	jsonOut(w, 200, map[string]any{"ready": true})
 }
@@ -153,28 +174,73 @@ func (s *server) channelRoute(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, "/v1/channels/")
 	parts := strings.Split(strings.Trim(p, "/"), "/")
 	if len(parts) != 2 || parts[1] != "subscribe" {
-		http.Error(w, "not found", 404)
+		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", 405)
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+		w.Header().Set("Allow", "POST, DELETE")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	channelID := strings.TrimSpace(parts[0])
+	if !validVideoUUID(channelID) {
+		http.Error(w, "invalid channel ID", http.StatusBadRequest)
 		return
 	}
 	user, ok := s.user(r)
 	if !ok {
-		http.Error(w, "unauthorized", 401)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if _, err := s.db.Exec(r.Context(), `insert into testagram_video.subscriptions(channel_id,user_id) values($1,$2) on conflict do nothing`, parts[0], user); err != nil {
-		http.Error(w, "subscribe failed", 500)
+	// Keep the subscription edge and its denormalized count in one transaction.
+	// Repeated requests are idempotent: the unique edge is not duplicated and
+	// the count is recomputed from canonical subscription rows before commit.
+	tx, err := s.db.BeginTx(r.Context(), pgx.TxOptions{})
+	if err != nil {
+		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if _, err := s.db.Exec(r.Context(), `update testagram_video.channels set subscriber_count=(select count(*) from testagram_video.subscriptions where channel_id=$1),updated_at=now() where id=$1`, parts[0]); err != nil {
-		http.Error(w, "subscribe failed", 500)
+	defer tx.Rollback(context.Background())
+	var ownerID string
+	if err := tx.QueryRow(r.Context(), "select owner_id from testagram_video.channels where id=$1 for update", channelID).Scan(&ownerID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	jsonOut(w, 200, map[string]bool{"subscribed": true})
+	if r.Method == http.MethodPost {
+		if _, err := tx.Exec(r.Context(), `insert into testagram_video.subscriptions(channel_id,user_id) values($1,$2) on conflict do nothing`, channelID, user); err != nil {
+			http.Error(w, "subscription temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+	} else {
+		if _, err := tx.Exec(r.Context(), `delete from testagram_video.subscriptions where channel_id=$1 and user_id=$2`, channelID, user); err != nil {
+			http.Error(w, "subscription temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+	}
+	if _, err := tx.Exec(r.Context(), `update testagram_video.channels set subscriber_count=(select count(*) from testagram_video.subscriptions where channel_id=$1),updated_at=now() where id=$1`, channelID); err != nil {
+		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	jsonOut(w, http.StatusOK, map[string]bool{"subscribed": r.Method == http.MethodPost})
 }
+func validVideoUUID(value string) bool {
+	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
+		return false
+	}
+	return len(strings.ReplaceAll(value, "-", "")) == 32 && func() bool {
+		_, err := hex.DecodeString(strings.ReplaceAll(value, "-", ""))
+		return err == nil
+	}()
+}
+
 func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", 405)
@@ -200,6 +266,7 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 		Likes       int64      `json:"likes"`
 		Comments    int64      `json:"comments"`
 		PublishedAt *time.Time `json:"published_at"`
+		PosterURL string `json:"poster_url"`
 	}
 	out := make([]item, 0, 50)
 	for rows.Next() {
@@ -208,6 +275,7 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "feed failed", 500)
 			return
 		}
+		v.PosterURL = "/api/video/uploads/" + v.ID + "/poster"
 		out = append(out, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -438,48 +506,114 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "video file must be between 1 byte and 20 GiB", http.StatusRequestEntityTooLarge)
 		return
 	}
+	// The current media-provider contract issues a single presigned PUT and
+	// caps ordinary media at 5 GiB. Reject larger durable originals before
+	// binding a video row or consuming provider credentials; multipart support
+	// is required before the 20 GiB product limit can be restored in durable mode.
+	if s.media != nil && !durableVideoSizeAllowed(hdr.Size) {
+		http.Error(w, "durable video uploads currently support a maximum of 5 GiB; multipart media upload support is required for larger originals", http.StatusRequestEntityTooLarge)
+		return
+	}
 	videoID, err = s.bindVideoUpload(r.Context(), reservationID, channelID, user, title, description, visibility, hdr.Size)
 	if err != nil {
 		log.Printf("bind video upload reservation: %v", err)
 		http.Error(w, "upload reservation failed", 500)
 		return
 	}
-	ext := safeExt(hdr)
-	dir := filepath.Join(s.mediaDir, "videos", "originals", videoID)
-	if err := os.MkdirAll(dir, 0750); err != nil {
-		s.failVideoUpload(r.Context(), reservationID, videoID, "storage unavailable")
-		reservationFinalized = true
-		http.Error(w, "storage unavailable", 500)
-		return
+	objectKey := ""
+	mediaNamespace := ""
+	mediaContentType := ""
+	var copied int64
+	var originalSHA string
+	if s.media != nil {
+		contentType := strings.TrimSpace(strings.Split(hdr.Header.Get("Content-Type"), ";")[0])
+		if contentType == "" || contentType == "application/octet-stream" {
+			switch strings.ToLower(filepath.Ext(hdr.Filename)) {
+			case ".mp4": contentType = "video/mp4"
+			case ".webm": contentType = "video/webm"
+			case ".mov": contentType = "video/quicktime"
+			case ".mkv": contentType = "video/x-matroska"
+			}
+		}
+		if hdr.Size > 5<<30 {
+			s.failVideoUpload(r.Context(), reservationID, videoID, "durable media object exceeds provider limit")
+			reservationFinalized = true
+			http.Error(w, "durable video uploads are limited to 5 GiB", http.StatusRequestEntityTooLarge)
+			return
+		}
+		if contentType != "video/mp4" && contentType != "video/webm" && contentType != "video/quicktime" && contentType != "video/x-matroska" {
+			s.failVideoUpload(r.Context(), reservationID, videoID, "unsupported durable video content type")
+			reservationFinalized = true
+			http.Error(w, "durable video uploads support MP4, WebM, MOV and MKV", http.StatusUnsupportedMediaType)
+			return
+		}
+		mediaNamespace, mediaContentType = videoMediaNamespace(visibility), contentType
+		objectKey = "users/" + user + "/" + strings.ReplaceAll(videoID, "-", "")
+		result, uploadErr := s.media.Upload(r.Context(), user, mediaNamespace, objectKey, contentType, file, hdr.Size)
+		if uploadErr != nil {
+			log.Printf("durable original upload %s: %v", videoID, uploadErr)
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if cleanupErr := s.media.Delete(cleanupCtx, user, user, mediaNamespace, objectKey); cleanupErr != nil { log.Printf("cleanup ambiguous durable upload %s: %v", videoID, cleanupErr) }
+			cleanupCancel()
+			s.failVideoUpload(r.Context(), reservationID, videoID, "durable original upload or replica verification failed")
+			reservationFinalized = true
+			http.Error(w, "durable media storage is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		copied, originalSHA = result.Size, result.SHA256
+	} else {
+		ext := safeExt(hdr)
+		dir := filepath.Join(s.mediaDir, "videos", "originals", videoID)
+		if err := os.MkdirAll(dir, 0750); err != nil {
+			s.failVideoUpload(r.Context(), reservationID, videoID, "storage unavailable")
+			reservationFinalized = true
+			http.Error(w, "storage unavailable", 500)
+			return
+		}
+		path := filepath.Join(dir, "source"+ext)
+		dst, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0640)
+		if err != nil {
+			s.failVideoUpload(r.Context(), reservationID, videoID, "storage unavailable")
+			reservationFinalized = true
+			http.Error(w, "storage unavailable", 500)
+			return
+		}
+		copied, copyErr := io.Copy(dst, io.LimitReader(file, (20<<30)+1))
+		closeErr := dst.Close()
+		if copyErr != nil || closeErr != nil || copied != hdr.Size {
+			_ = os.Remove(path)
+			s.failVideoUpload(r.Context(), reservationID, videoID, "upload failed or size mismatch")
+			reservationFinalized = true
+			http.Error(w, "upload failed or size mismatch", 500)
+			return
+		}
+		objectKey = strings.TrimPrefix(path, s.mediaDir+"/")
 	}
-	path := filepath.Join(dir, "source"+ext)
-	dst, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0640)
-	if err != nil {
-		s.failVideoUpload(r.Context(), reservationID, videoID, "storage unavailable")
-		reservationFinalized = true
-		http.Error(w, "storage unavailable", 500)
-		return
-	}
-	copied, copyErr := io.Copy(dst, io.LimitReader(file, (20<<30)+1))
-	closeErr := dst.Close()
-	if copyErr != nil || closeErr != nil || copied != hdr.Size {
-		_ = os.Remove(path)
-		s.failVideoUpload(r.Context(), reservationID, videoID, "upload failed or size mismatch")
-		reservationFinalized = true
-		http.Error(w, "upload failed or size mismatch", 500)
-		return
-	}
-	rel := strings.TrimPrefix(path, s.mediaDir+"/")
-	if err = s.completeVideoUpload(r.Context(), reservationID, videoID, rel, copied); err != nil {
-		_ = os.Remove(path)
-		s.failVideoUpload(r.Context(), reservationID, videoID, "upload metadata update failed")
+	if err = s.completeVideoUpload(r.Context(), reservationID, videoID, objectKey, copied, originalSHA, user, mediaNamespace, mediaContentType); err != nil {
+		if s.media != nil && originalSHA != "" {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if recordErr := s.recordDurableOrphan(cleanupCtx, reservationID, videoID, user, mediaNamespace, objectKey, mediaContentType, copied, originalSHA); recordErr != nil {
+				log.Printf("record orphaned durable original %s: %v", videoID, recordErr)
+				_ = s.media.Delete(cleanupCtx, user, user, mediaNamespace, objectKey)
+			}
+			cleanupCancel()
+		} else {
+			_ = os.Remove(filepath.Join(s.mediaDir, objectKey))
+			s.failVideoUpload(r.Context(), reservationID, videoID, "upload metadata update failed")
+		}
 		reservationFinalized = true
 		http.Error(w, "upload metadata update failed", 500)
 		return
 	}
 	if _, err = s.db.Exec(r.Context(), "insert into testagram_video.video_jobs(video_id,kind) values($1,'transcode'),($1,'poster')", videoID); err != nil {
-		_ = os.Remove(path)
-		s.failVideoUpload(r.Context(), reservationID, videoID, "job creation failed")
+		if s.media != nil {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if cleanupErr := s.queueVideoMediaCleanup(cleanupCtx, videoID); cleanupErr != nil { log.Printf("queue durable video cleanup %s: %v", videoID, cleanupErr); _ = s.media.Delete(cleanupCtx, user, user, mediaNamespace, objectKey) }
+			cleanupCancel()
+		} else {
+			_ = os.Remove(filepath.Join(s.mediaDir, objectKey))
+			s.failVideoUpload(r.Context(), reservationID, videoID, "job creation failed")
+		}
 		reservationFinalized = true
 		http.Error(w, "queue failed", 500)
 		return
@@ -584,13 +718,13 @@ func (s *server) bindVideoUpload(ctx context.Context, reservationID, channelID, 
 	}
 	return id, nil
 }
-func (s *server) completeVideoUpload(ctx context.Context, reservationID, id, key string, size int64) error {
+func (s *server) completeVideoUpload(ctx context.Context, reservationID, id, key string, size int64, sha, owner, namespace, contentType string) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, "update testagram_video.videos set original_object_key=$2,original_size_bytes=$3,status='queued',updated_at=now() where id=$1", id, key, size); err != nil {
+	if _, err = tx.Exec(ctx, "update testagram_video.videos set original_object_key=$2,original_size_bytes=$3,original_sha256=nullif($4,''),status='queued',updated_at=now() where id=$1", id, key, size, sha); err != nil {
 		return err
 	}
 	tag, err := tx.Exec(ctx, "update testagram_video.video_upload_reservations set status='completed',updated_at=now() where reservation_id=$1 and video_id=$2 and status='reserved'", reservationID, id)
@@ -599,6 +733,10 @@ func (s *server) completeVideoUpload(ctx context.Context, reservationID, id, key
 	}
 	if tag.RowsAffected() != 1 {
 		return errors.New("active upload reservation was not found")
+	}
+	if sha != "" {
+		if namespace == "" || contentType == "" { return errors.New("durable media metadata is incomplete") }
+		if _, err = tx.Exec(ctx, "insert into testagram_video.video_media_assets(video_id,owner_id,namespace,role,object_key,content_type,size_bytes,sha256) values($1,$2,$3,'original',$4,$5,$6,$7)", id, owner, namespace, key, contentType, size, sha); err != nil { return err }
 	}
 	return tx.Commit(ctx)
 }
@@ -634,6 +772,8 @@ func (s *server) videoRoute(w http.ResponseWriter, r *http.Request) {
 		s.comments(w, r, id)
 	case "manifest":
 		s.manifest(w, r, id)
+	case "poster":
+		s.posterDelivery(w, r, id)
 	case "hls":
 		if len(parts) == 3 {
 			s.hls(w, r, id, parts[2])
@@ -771,8 +911,9 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request, id string) {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
-	var owner, status string
-	if err := s.db.QueryRow(r.Context(), "select owner_id,status from testagram_video.videos where id=$1", id).Scan(&owner, &status); err != nil || owner != user {
+	var owner, status, previousVisibility string
+	var previousPublishedAt *time.Time
+	if err := s.db.QueryRow(r.Context(), "select owner_id,status,visibility,published_at from testagram_video.videos where id=$1", id).Scan(&owner, &status, &previousVisibility, &previousPublishedAt); err != nil || owner != user {
 		http.Error(w, "not found", 404)
 		return
 	}
@@ -780,9 +921,60 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request, id string) {
 		http.Error(w, "video not ready", 409)
 		return
 	}
-	if _, err := s.db.Exec(r.Context(), "update testagram_video.videos set visibility='public',published_at=now(),updated_at=now() where id=$1", id); err != nil {
-		http.Error(w, "publish failed", 500)
-		return
+	if s.media != nil {
+		if s.registration == nil { http.Error(w, "CDN registration unavailable", http.StatusServiceUnavailable); return }
+		rows, err := s.db.Query(r.Context(), "select owner_id::text,object_key,role from testagram_video.video_media_assets where video_id=$1 and role <> 'original' order by role", id)
+		if err != nil { http.Error(w, "video media ledger unavailable", http.StatusServiceUnavailable); return }
+		type asset struct { owner,key,role string }
+		assets := make([]asset,0)
+		for rows.Next() { var a asset; if err := rows.Scan(&a.owner,&a.key,&a.role); err != nil { rows.Close(); http.Error(w,"video media ledger unavailable",http.StatusServiceUnavailable); return }; assets=append(assets,a) }
+		rowsErr := rows.Err(); rows.Close()
+		if rowsErr != nil { http.Error(w,"video media ledger unavailable",http.StatusServiceUnavailable); return }
+		hasPoster, hasMaster, hasRendition, hasSegment := false, false, false, false
+		for _, a := range assets {
+			if a.owner != owner { http.Error(w, "video media ownership mismatch", http.StatusConflict); return }
+			switch {
+			case a.role == "poster": hasPoster = true
+			case a.role == "hls:master.m3u8": hasMaster = true
+			case strings.HasPrefix(a.role, "hls:") && strings.HasSuffix(a.role, ".m3u8"): hasRendition = true
+			case strings.HasPrefix(a.role, "hls:") && strings.HasSuffix(a.role, ".ts"): hasSegment = true
+			}
+		}
+		if !hasPoster || !hasMaster || !hasRendition || !hasSegment || len(assets) < 4 || len(assets) > 10000 {
+			http.Error(w, "durable video renditions are incomplete or exceed the publication limit", http.StatusConflict)
+			return
+		}
+		keys := make([]string, 0, len(assets))
+		for _, a := range assets { keys = append(keys, a.key) }
+		authorization := strings.Fields(strings.TrimSpace(r.Header.Get("Authorization")))
+		if len(authorization) != 2 || !strings.EqualFold(authorization[0], "Bearer") {
+			http.Error(w, "authenticated creator session required", http.StatusUnauthorized)
+			return
+		}
+		// Commit the product's public state before promoting CDN assets. If the
+		// Backend bridge fails, restore the previous product visibility. This
+		// ordering prevents an asset-ledger promotion from succeeding while the
+		// canonical video row remains private because its later update failed.
+		if _, err := s.db.Exec(r.Context(), "update testagram_video.videos set visibility='public',published_at=coalesce(published_at,now()),updated_at=now() where id=$1", id); err != nil {
+			http.Error(w, "publish failed", http.StatusInternalServerError)
+			return
+		}
+		if err := s.registration.PublishAssets(r.Context(), owner, keys, authorization[1]); err != nil {
+			rollbackCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, rollbackErr := s.db.Exec(rollbackCtx, "update testagram_video.videos set visibility=$2,published_at=$3,updated_at=now() where id=$1", id, previousVisibility, previousPublishedAt)
+			cancel()
+			if rollbackErr != nil {
+				log.Printf("video publication rollback %s failed: %v", id, rollbackErr)
+			}
+			log.Printf("video CDN publication %s: %v", id, err)
+			http.Error(w, "video CDN publication unavailable", http.StatusServiceUnavailable)
+			return
+		}
+	} else {
+		if _, err := s.db.Exec(r.Context(), "update testagram_video.videos set visibility='public',published_at=coalesce(published_at,now()),updated_at=now() where id=$1", id); err != nil {
+			http.Error(w, "publish failed", http.StatusInternalServerError)
+			return
+		}
 	}
 	jsonOut(w, 200, map[string]string{"status": "public"})
 }
@@ -898,26 +1090,77 @@ func (s *server) hls(w http.ResponseWriter, r *http.Request, id, file string) {
 		http.NotFound(w, r)
 		return
 	}
+	if s.media != nil && strings.HasSuffix(file, ".ts") {
+		var objectKey string
+		if err := s.db.QueryRow(r.Context(), "select object_key from testagram_video.video_media_assets where video_id=$1 and role=$2", id, "hls:"+file).Scan(&objectKey); err != nil { http.NotFound(w,r); return }
+		http.Redirect(w,r,s.publicCDNBaseURL+"/v1/"+objectKey,http.StatusTemporaryRedirect)
+		return
+	}
 	path := filepath.Join(s.mediaDir, "videos", "hls", id, file)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	if strings.HasSuffix(file, ".m3u8") {
-		lines := strings.Split(string(data), "\n")
-		for i, line := range lines {
-			if line != "" && !strings.HasPrefix(line, "#") && !strings.Contains(line, "?token=") {
-				lines[i] = line + "?token=" + token
-			}
+	if s.media != nil {
+		var owner, namespace, objectKey, expectedSHA string
+		var expectedSize int64
+		err := s.db.QueryRow(r.Context(), `select owner_id::text,namespace,object_key,size_bytes,sha256
+			from testagram_video.video_media_assets where video_id=$1 and role=$2`, id, "hls:"+file).
+			Scan(&owner, &namespace, &objectKey, &expectedSize, &expectedSHA)
+		if err != nil { http.NotFound(w, r); return }
+		tmp, err := os.CreateTemp("", "testagram-hls-playback-*")
+		if err != nil { http.Error(w, "playback temporarily unavailable", http.StatusServiceUnavailable); return }
+		tmpPath := tmp.Name()
+		defer os.Remove(tmpPath)
+		n, digest, downloadErr := s.media.Download(r.Context(), owner, owner, namespace, objectKey, tmp)
+		closeErr := tmp.Close()
+		if downloadErr != nil || closeErr != nil || n != expectedSize || digest != expectedSHA {
+			log.Printf("durable HLS integrity failure video=%s asset=%s bytes=%d expected=%d", id, file, n, expectedSize)
+			http.Error(w, "playback asset unavailable", http.StatusServiceUnavailable)
+			return
 		}
-		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-		w.Header().Set("Cache-Control", "private, no-store")
-		_, _ = w.Write([]byte(strings.Join(lines, "\n")))
+		path = tmpPath
+	}
+	if !strings.HasSuffix(file, ".m3u8") {
+		if s.media != nil && strings.HasSuffix(file, ".ts") {
+			var objectKey string
+			if err := s.db.QueryRow(r.Context(), "select object_key from testagram_video.video_media_assets where video_id=$1 and role=$2", id, "hls:"+file).Scan(&objectKey); err != nil { http.NotFound(w,r); return }
+			http.Redirect(w,r,s.publicCDNBaseURL+"/v1/"+objectKey,http.StatusTemporaryRedirect)
+			return
+		}
+		if strings.HasSuffix(file, ".ts") { w.Header().Set("Content-Type", "video/mp2t") }
+		w.Header().Set("Cache-Control", "private, max-age=300")
+		http.ServeFile(w, r, path)
 		return
 	}
-	w.Header().Set("Cache-Control", "private, max-age=300")
-	http.ServeFile(w, r, path)
+	data, err := os.ReadFile(path)
+	if err != nil { http.NotFound(w, r); return }
+	lines := strings.Split(string(data), "\n")
+	for i, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") { continue }
+		if s.media != nil && strings.HasSuffix(line, ".ts") {
+			var objectKey string
+			if err := s.db.QueryRow(r.Context(), "select object_key from testagram_video.video_media_assets where video_id=$1 and role=$2", id, "hls:"+line).Scan(&objectKey); err != nil { http.Error(w,"durable HLS segment is not registered",http.StatusServiceUnavailable); return }
+			lines[i] = s.publicCDNBaseURL + "/v1/" + objectKey
+		} else if !strings.Contains(line, "?token=") {
+			lines[i] = line + "?token=" + token
+		}
+	}
+	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+	w.Header().Set("Cache-Control", "private, no-store")
+	_, _ = w.Write([]byte(strings.Join(lines, "\n")))
+}
+
+func (s *server) posterDelivery(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead { w.Header().Set("Allow","GET, HEAD"); http.Error(w,"method not allowed",http.StatusMethodNotAllowed); return }
+	if !s.publicVideoReady(r.Context(),id) { http.NotFound(w,r); return }
+	if s.media != nil {
+		var key string
+		if err := s.db.QueryRow(r.Context(), "select object_key from testagram_video.video_media_assets where video_id=$1 and role='poster'", id).Scan(&key); err != nil { http.NotFound(w,r); return }
+		if s.publicCDNBaseURL == "" { http.Error(w,"poster CDN unavailable",http.StatusServiceUnavailable); return }
+		http.Redirect(w,r,s.publicCDNBaseURL+"/v1/"+key,http.StatusTemporaryRedirect)
+		return
+	}
+	path := filepath.Join(s.mediaDir,"videos","posters",id,"poster.jpg")
+	w.Header().Set("Content-Type","image/jpeg")
+	http.ServeFile(w,r,path)
 }
 
 func validVideoPlaybackSession(session string) bool {
@@ -1013,4 +1256,33 @@ func mustEnv(k string) string {
 		log.Fatalf("%s is required", k)
 	}
 	return v
+}
+
+func videoMediaNamespace(visibility string) string {
+	if visibility == "private" { return "media-private" }
+	return "media-public"
+}
+
+func (s *server) recordDurableOrphan(ctx context.Context, reservationID, videoID, owner, namespace, key, contentType string, size int64, sha string) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil { return err }
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "insert into testagram_video.video_media_assets(video_id,owner_id,namespace,role,object_key,content_type,size_bytes,sha256) values($1,$2,$3,'original',$4,$5,$6,$7) on conflict(video_id,role,object_key) do nothing", videoID,owner,namespace,key,contentType,size,sha); err != nil { return err }
+	if _, err = tx.Exec(ctx, "insert into testagram_video.video_media_cleanup_jobs(video_id,status,attempts,available_at) values($1,'pending',0,now()) on conflict(video_id) do update set status='pending',attempts=0,available_at=now(),lease_until=null,last_error='orphaned durable upload',updated_at=now()", videoID); err != nil { return err }
+	if _, err = tx.Exec(ctx, "update testagram_video.videos set status='failed',processing_error='upload metadata update failed',updated_at=now() where id=$1",videoID); err != nil { return err }
+	if _, err = tx.Exec(ctx, "update testagram_video.video_upload_reservations set status='released',updated_at=now() where reservation_id=$1 and status='reserved'",reservationID); err != nil { return err }
+	return tx.Commit(ctx)
+}
+
+func (s *server) queueVideoMediaCleanup(ctx context.Context, videoID string) error {
+	_, err := s.db.Exec(ctx, "insert into testagram_video.video_media_cleanup_jobs(video_id,status,attempts,available_at) values($1,'pending',0,now()) on conflict(video_id) do update set status='pending',attempts=0,available_at=now(),lease_until=null,last_error='video job enqueue failed',updated_at=now()",videoID)
+	if err != nil { return err }
+	_, err = s.db.Exec(ctx, "update testagram_video.videos set status='failed',processing_error='video processing queue failed',updated_at=now() where id=$1",videoID)
+	return err
+}
+
+const maxDurableVideoBytes int64 = 5 << 30
+
+func durableVideoSizeAllowed(size int64) bool {
+	return size > 0 && size <= maxDurableVideoBytes
 }
