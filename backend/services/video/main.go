@@ -90,6 +90,7 @@ func main() {
 	mux.HandleFunc("/readyz", s.ready)
 	mux.HandleFunc("/v1/channels", s.channels)
 	mux.HandleFunc("/v1/channels/", s.channelRoute)
+	mux.HandleFunc("/v1/subscriptions", s.subscriptions)
 	mux.HandleFunc("/v1/feed", s.feed)
 	mux.HandleFunc("/v1/videos", s.videos)
 	mux.HandleFunc("/v1/videos/", s.videoRoute)
@@ -170,6 +171,39 @@ func (s *server) channels(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonOut(w, 201, map[string]string{"id": id})
 }
+func (s *server) subscriptions(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	user, ok := s.user(r)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	rows, err := s.db.Query(r.Context(), `select channel_id::text from testagram_video.subscriptions where user_id=$1 order by created_at desc,channel_id desc limit 5000`, user)
+	if err != nil {
+		http.Error(w, "subscriptions temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	defer rows.Close()
+	items := make([]map[string]string, 0)
+	for rows.Next() {
+		var channelID string
+		if err := rows.Scan(&channelID); err != nil {
+			http.Error(w, "subscriptions temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		items = append(items, map[string]string{"channel_id": channelID})
+	}
+	if err := rows.Err(); err != nil {
+		http.Error(w, "subscriptions temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	jsonOut(w, http.StatusOK, map[string]any{"items": items})
+}
+
 func (s *server) channelRoute(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, "/v1/channels/")
 	parts := strings.Split(strings.Trim(p, "/"), "/")
