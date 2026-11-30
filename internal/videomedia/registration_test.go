@@ -28,6 +28,11 @@ func TestRegistrationClientRegistersAndRevokesCanonicalAssets(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil { t.Errorf("decode revoke: %v",err) }
 			if in["owner_id"] != owner || in["key"] != key { t.Errorf("unexpected revoke: %+v",in) }
 			_,_ = w.Write([]byte(`{"ok":true,"status":"deleted"}`))
+		case "/internal/video/media-assets/visibility":
+			var in map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil { t.Errorf("decode visibility: %v",err) }
+			if in["owner_id"] != owner || in["key"] != key || in["visibility"] != "public" { t.Errorf("unexpected visibility update: %+v",in) }
+			_,_ = w.Write([]byte(`{"ok":true,"status":"public"}`))
 		default:
 			http.NotFound(w,r)
 		}
@@ -37,6 +42,7 @@ func TestRegistrationClientRegistersAndRevokesCanonicalAssets(t *testing.T) {
 	if err!=nil{t.Fatal(err)}
 	asset:=RegistrationAsset{OwnerID:owner,Key:key,Namespace:"media-public",Visibility:"public",ContentType:"video/mp2t",SizeBytes:7,SHA256:strings.Repeat("a",64)}
 	if err:=client.Register(context.Background(),asset);err!=nil{t.Fatal(err)}
+	if err:=client.SetVisibility(context.Background(),owner,key,"public");err!=nil{t.Fatal(err)}
 	if err:=client.Revoke(context.Background(),owner,key);err!=nil{t.Fatal(err)}
 }
 
