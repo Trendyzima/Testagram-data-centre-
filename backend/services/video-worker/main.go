@@ -142,6 +142,9 @@ func runOneWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *
 		default: workErr = fmt.Errorf("unknown job %s", j.Kind)
 		}
 	}
+	if workErr == nil && media != nil && j.Kind == "transcode" {
+		workErr = errors.New("durable HLS rendition upload is not implemented; refusing to mark this video ready")
+	}
 	if workErr != nil {
 		_, _ = db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$2,lease_until=null,updated_at=now() where id=$1`, j.ID, workErr.Error())
 		_, _ = db.Exec(ctx, `update testagram_video.videos set status=case when exists (select 1 from testagram_video.video_jobs where video_id=$1 and attempts>=3 and status='failed') then 'failed' else 'queued' end,processing_error=$2,updated_at=now() where id=$1`, j.VideoID, workErr.Error())
