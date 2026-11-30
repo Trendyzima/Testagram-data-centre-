@@ -189,6 +189,29 @@ func TestUploadLimitEnvironment(t *testing.T) {
 }
 
 
+func TestChannelSubscriptionRouteRejectsInvalidAndUnauthenticatedRequests(t *testing.T) {
+	s := &server{}
+	for _, tc := range []struct {
+		name string
+		method string
+		path string
+		want int
+	}{
+		{"invalid channel ID", http.MethodPost, "/v1/channels/not-a-uuid/subscribe", http.StatusBadRequest},
+		{"unsupported method", http.MethodGet, "/v1/channels/00000000-0000-4000-8000-000000000001/subscribe", http.StatusMethodNotAllowed},
+		{"missing native session", http.MethodPost, "/v1/channels/00000000-0000-4000-8000-000000000001/subscribe", http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(tc.method, tc.path, nil)
+			s.channelRoute(recorder, request)
+			if recorder.Code != tc.want {
+				t.Fatalf("subscription route returned %d, want %d: %s", recorder.Code, tc.want, recorder.Body.String())
+			}
+		})
+	}
+}
+
 func TestCreatorVideoReadsRequireNativeAuthentication(t *testing.T) {
 	s := &server{}
 	for _, tc := range []struct {
