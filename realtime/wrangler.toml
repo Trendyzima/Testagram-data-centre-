@@ -3,6 +3,7 @@ account_id = "77dbe7a859196105dc84fbb6b7094019"
 main = "src/index.ts"
 compatibility_date = "2026-11-07"
 workers_dev = false
+routes = [{ pattern = "realtime.testagram.site/*", zone_name = "testagram.site" }]
 
 [[durable_objects.bindings]]
 name = "REALTIME"
