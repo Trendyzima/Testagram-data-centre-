@@ -60,6 +60,30 @@ test -s "$STAGE/data-centre.dump"
 dump_database media "$MEDIA_DATABASE_URL"
 dump_database federation "$FEDERATION_DATABASE_URL"
 
+# Creator-video originals and HLS variants still use the Data Centre's local
+# /media bind mount. Include that source tree in the encrypted offsite archive
+# while the video service has not yet moved to the provider-backed lifecycle.
+# Refuse symlinks so a media-tree entry cannot pull unrelated host files into
+# the backup. B2/R2 provider objects remain a separately gated backup scope.
+STORAGE_ROOT="${TESTAGRAM_STORAGE_ROOT:-/var/lib/testagram/storage}"
+VIDEO_MEDIA_ROOT="${TESTAGRAM_VIDEO_MEDIA_ROOT:-$STORAGE_ROOT/media}"
+local_video_media_included=false
+local_video_media_bytes=0
+local_video_media_files=0
+if [[ -e "$VIDEO_MEDIA_ROOT" ]]; then
+  [[ -d "$VIDEO_MEDIA_ROOT" && ! -L "$VIDEO_MEDIA_ROOT" ]] || { echo "Video media root must be a real directory, not a symlink" >&2; exit 1; }
+  VIDEO_MEDIA_REAL="$(realpath "$VIDEO_MEDIA_ROOT")"
+  [[ -z "$(find "$VIDEO_MEDIA_REAL" -type l -print -quit)" ]] || { echo "Symlinks are not permitted inside the video media backup tree" >&2; exit 1; }
+  case "$STAGE/" in "$VIDEO_MEDIA_REAL/"*) echo "Backup staging directory must not be inside video media" >&2; exit 1 ;; esac
+  case "$VIDEO_MEDIA_REAL/" in "$STAGE/"*) echo "Video media source must not be inside backup staging" >&2; exit 1 ;; esac
+  tar -C "$VIDEO_MEDIA_REAL" -czf "$STAGE/video-media.tar.gz" .
+  test -s "$STAGE/video-media.tar.gz" || { echo "Video media archive is empty" >&2; exit 1; }
+  (cd "$VIDEO_MEDIA_REAL" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) > "$STAGE/video-media.sha256"
+  local_video_media_bytes="$(du -sb "$VIDEO_MEDIA_REAL" | awk '{print $1}')"
+  local_video_media_files="$(find "$VIDEO_MEDIA_REAL" -type f | wc -l | tr -d ' ')"
+  local_video_media_included=true
+fi
+
 # Every PostgreSQL dump is checksummed before the encrypted archive is built.
 (cd "$STAGE" && sha256sum ./*.dump > components.sha256)
 test -s "$STAGE/components.sha256"
@@ -78,8 +102,12 @@ backup_scope=data_centre_and_service_metadata
 neon_database_required=false
 cross_database_atomic=not_atomic; coordinated_restore_requires_maintenance_window
 media_bytes_included=false
+provider_media_bytes_included=false
+local_video_media_included=$local_video_media_included
+local_video_media_bytes=$local_video_media_bytes
+local_video_media_files=$local_video_media_files
 external_identity_documents_included=false
-media_bytes=retained_in_private_B2_and_R2; object bytes require a separate provider-backed archive
+media_bytes=local_video_volume_archived_separately; B2_R2_provider_objects_require_a_separate_provider-backed_archive
 identity_verification_evidence=metadata_in_media_database; external evidence bytes not exported by this script
 EOF
 tar -C "$STAGE" -czf "$ARCHIVE" .
