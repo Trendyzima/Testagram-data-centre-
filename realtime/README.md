@@ -7,7 +7,7 @@ This Worker is a transport layer only. Testagram Backend native authentication a
 - Browser connects to /v1/realtime/conversations/{conversation_id} with an Authorization Bearer ticket minted by Backend.
 - Ticket is HMAC-SHA256 signed by Backend and contains issuer, audience, subject, conversation ID, scope, issued-at, expiry and random token ID.
 - Tickets are conversation-scoped, expire within five minutes, and are never placed in query strings.
-- The Worker accepts only exact configured browser origins.
+- Browser clients must present one of the exact configured origins. Native clients may omit the Origin header, but still require a valid short-lived Backend-signed ticket before upgrade.
 - Browser WebSockets are receive-only except for ping frames. Message creation/edit/delete must use Backend APIs, where membership, blocks, visibility, idempotency and durable Neon writes are enforced.
 - Backend publishes only after its Neon transaction commits, using an HMAC signature over the exact raw event body.
 - The Worker rejects unsigned publish requests, streams request bodies with a 64 KiB cap, and limits each user to five concurrent sockets per conversation.
@@ -24,7 +24,7 @@ Set REALTIME_ALLOWED_ORIGINS to the exact approved Testagram web origins. The co
 
 ## Deployment status
 
-This Worker is not deployed or routed publicly by this branch. It requires Backend endpoints for ticket issuance, conversation membership authorization, durable message writes and signed event publication. It also requires Cloudflare account binding, secrets, custom-domain routing, abuse controls, metrics and load tests. Do not expose the Worker or claim production realtime readiness until those dependencies are implemented and tested.
+The Wrangler configuration now declares the `realtime.testagram.site/*` route, but this source change does not deploy the Worker or create DNS. Runtime availability still requires the Cloudflare deployment and DNS record. It requires Backend endpoints for ticket issuance, conversation membership authorization, durable message writes and signed event publication. It also requires Cloudflare account binding, secrets, custom-domain routing, abuse controls, metrics and load tests. Do not expose the Worker or claim production realtime readiness until those dependencies are implemented and tested.
 
 
 ## Authenticated call signaling rooms
