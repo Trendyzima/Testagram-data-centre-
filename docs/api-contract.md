@@ -18,6 +18,27 @@ Private listener defaults to `:8095` and is attached to the private platform net
 
 The current platform server does **not** register the previously documented cache, rate-limit, or queue routes. Do not build clients against `/v1/cache/*`, `/v1/rate-limit/*`, or `/v1/queue/*` until handlers, schemas, authentication, persistence and tests are implemented. The current Backend mainline also does not contain a verified typed Data Centre platform client.
 
+## Private video service API
+
+The video service is a private Data Centre workload. Flutter never calls it
+directly; the canonical Backend authenticates the native account session and
+proxies the supported public product routes to this service.
+
+| Private route | Method | Authentication | Behavior |
+|---|---|---|---|
+| `/v1/channels` | GET | Testagram-native user session | List channels owned by the authenticated creator |
+| `/v1/channels` | POST | Testagram-native user session | Create a creator channel |
+| `/v1/subscriptions` | GET | Testagram-native user session | List the authenticated user's subscribed channel IDs |
+| `/v1/channels/{channel_id}/subscribe` | POST | Testagram-native user session | Idempotently subscribe to an existing channel |
+| `/v1/channels/{channel_id}/subscribe` | DELETE | Testagram-native user session | Idempotently unsubscribe from an existing channel |
+
+Subscription writes lock the target channel and commit the unique subscription
+edge plus the denormalized subscriber count in one PostgreSQL transaction.
+The count is recomputed from canonical subscription rows, so retries do not
+double-count. The Backend public API is the only client entry point and forwards
+the user's native access token to the private video service; worker registration
+credentials are not accepted for these user actions.
+
 ## Media placement boundary
 
 Backend remains authoritative for owner, visibility, quota, retention and lifecycle. Data Centre may provide infrastructure placement and replica evidence only. A placement is not durable until byte count and SHA-256 have been independently read back and verified. Evidence should include object ID, provider/node, object key, bytes, checksum, replica state, request ID and verification timestamp.
