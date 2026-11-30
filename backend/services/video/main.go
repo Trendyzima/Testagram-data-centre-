@@ -281,7 +281,7 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.db.Query(r.Context(), `
-		select v.id,v.channel_id,c.name,c.handle,v.title,v.description,v.visibility,v.status,
+		select v.id,v.channel_id,c.name,c.handle,c.subscriber_count,v.title,v.description,v.visibility,v.status,
 		       v.duration_ms,v.width,v.height,v.view_count,v.like_count,v.comment_count,v.published_at
 		from testagram_video.videos v
 		join testagram_video.channels c on c.id=v.channel_id
@@ -299,6 +299,7 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 		ChannelID   string     `json:"channel_id"`
 		ChannelName string     `json:"channel_name"`
 		ChannelHandle string   `json:"channel_handle"`
+		Subscribers int64       `json:"subscriber_count"`
 		Title       string     `json:"title"`
 		Description string     `json:"description"`
 		Visibility  string     `json:"visibility"`
@@ -315,7 +316,7 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 	out := make([]item, 0, 50)
 	for rows.Next() {
 		var v item
-		if err := rows.Scan(&v.ID, &v.ChannelID, &v.ChannelName, &v.ChannelHandle, &v.Title, &v.Description, &v.Visibility, &v.Status, &v.DurationMS, &v.Width, &v.Height, &v.Views, &v.Likes, &v.Comments, &v.PublishedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.ChannelID, &v.ChannelName, &v.ChannelHandle, &v.Subscribers, &v.Title, &v.Description, &v.Visibility, &v.Status, &v.DurationMS, &v.Width, &v.Height, &v.Views, &v.Likes, &v.Comments, &v.PublishedAt); err != nil {
 			http.Error(w, "feed failed", 500)
 			return
 		}
