@@ -252,10 +252,12 @@ func runOneMediaCleanupWithServices(ctx context.Context, db *pgxpool.Pool, root 
 			if rows.Err() != nil && removeErr == nil { removeErr = rows.Err() }; rows.Close()
 			for _, a := range assets {
 				if removeErr != nil { break }
-				if err := media.DeleteAndWait(ctx,a.owner,a.owner,a.namespace,a.key); err != nil { removeErr = fmt.Errorf("delete durable asset %s: %w",a.key,err); break }
+				// Revoke the CDN ledger first so no new public reads can begin
+				// while the durable B2/R2 deletion is being retried.
 				if registration != nil {
 					if err := registration.Revoke(ctx,a.owner,a.key); err != nil { removeErr = fmt.Errorf("revoke CDN asset %s: %w",a.key,err); break }
 				}
+				if err := media.DeleteAndWait(ctx,a.owner,a.owner,a.namespace,a.key); err != nil { removeErr = fmt.Errorf("delete durable asset %s: %w",a.key,err); break }
 			}
 			if removeErr == nil { _, removeErr = db.Exec(ctx,"delete from testagram_video.video_media_assets where video_id=$1",videoID) }
 		}
