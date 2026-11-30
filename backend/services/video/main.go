@@ -516,15 +516,26 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 		objectKey = strings.TrimPrefix(path, s.mediaDir+"/")
 	}
 	if err = s.completeVideoUpload(r.Context(), reservationID, videoID, objectKey, copied, originalSHA, user, mediaNamespace, mediaContentType); err != nil {
-		if s.media != nil { _ = s.media.Delete(r.Context(), user, user, mediaNamespace, objectKey) } else { _ = os.Remove(filepath.Join(s.mediaDir, objectKey)) }
-		s.failVideoUpload(r.Context(), reservationID, videoID, "upload metadata update failed")
+		if s.media != nil && originalSHA != "" {
+			if recordErr := s.recordDurableOrphan(r.Context(), reservationID, videoID, user, mediaNamespace, objectKey, mediaContentType, copied, originalSHA); recordErr != nil {
+				log.Printf("record orphaned durable original %s: %v", videoID, recordErr)
+				_ = s.media.Delete(r.Context(), user, user, mediaNamespace, objectKey)
+			}
+		} else {
+			_ = os.Remove(filepath.Join(s.mediaDir, objectKey))
+			s.failVideoUpload(r.Context(), reservationID, videoID, "upload metadata update failed")
+		}
 		reservationFinalized = true
 		http.Error(w, "upload metadata update failed", 500)
 		return
 	}
 	if _, err = s.db.Exec(r.Context(), "insert into testagram_video.video_jobs(video_id,kind) values($1,'transcode'),($1,'poster')", videoID); err != nil {
-		if s.media != nil { _ = s.media.Delete(r.Context(), user, user, videoMediaNamespace(visibility), objectKey) } else { _ = os.Remove(filepath.Join(s.mediaDir, objectKey)) }
-		s.failVideoUpload(r.Context(), reservationID, videoID, "job creation failed")
+		if s.media != nil {
+			if cleanupErr := s.queueVideoMediaCleanup(r.Context(), videoID); cleanupErr != nil { log.Printf("queue durable video cleanup %s: %v", videoID, cleanupErr) }
+		} else {
+			_ = os.Remove(filepath.Join(s.mediaDir, objectKey))
+			s.failVideoUpload(r.Context(), reservationID, videoID, "job creation failed")
+		}
 		reservationFinalized = true
 		http.Error(w, "queue failed", 500)
 		return
@@ -1067,4 +1078,20 @@ func mustEnv(k string) string {
 func videoMediaNamespace(visibility string) string {
 	if visibility == "private" { return "media-private" }
 	return "media-public"
+}
+
+func (s *server) recordDurableOrphan(ctx context.Context, reservationID, videoID, owner, namespace, key, contentType string, size int64, sha string) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil { return err }
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "insert into testagram_video.video_media_assets(video_id,owner_id,namespace,role,object_key,content_type,size_bytes,sha256) values($1,$2,$3,'original',$4,$5,$6,$7) on conflict(video_id,role,object_key) do nothing", videoID,owner,namespace,key,contentType,size,sha); err != nil { return err }
+	if _, err = tx.Exec(ctx, "insert into testagram_video.video_media_cleanup_jobs(video_id,status,attempts,available_at) values($1,'pending',0,now()) on conflict(video_id) do update set status='pending',attempts=0,available_at=now(),lease_until=null,last_error='orphaned durable upload',updated_at=now()", videoID); err != nil { return err }
+	if _, err = tx.Exec(ctx, "update testagram_video.videos set status='failed',processing_error='upload metadata update failed',updated_at=now() where id=$1",videoID); err != nil { return err }
+	if _, err = tx.Exec(ctx, "update testagram_video.video_upload_reservations set status='released',updated_at=now() where reservation_id=$1 and status='reserved'",reservationID); err != nil { return err }
+	return tx.Commit(ctx)
+}
+
+func (s *server) queueVideoMediaCleanup(ctx context.Context, videoID string) error {
+	_, err := s.db.Exec(ctx, "insert into testagram_video.video_media_cleanup_jobs(video_id,status,attempts,available_at) values($1,'pending',0,now()) on conflict(video_id) do update set status='pending',attempts=0,available_at=now(),lease_until=null,last_error='video job enqueue failed',updated_at=now()",videoID)
+	return err
 }
