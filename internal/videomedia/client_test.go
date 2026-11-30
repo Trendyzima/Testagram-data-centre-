@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-func TestNewRejectsInvalidCredentialsAndURL(t *testing.T) {
-	if _,err:=New("http://example.com","01234567890123456789012345678901",nil);err!=nil{t.Fatalf("constructor unexpectedly rejected URL: %v",err)}
-	if _,err:=New("https://media.internal","short",nil);err==nil{t.Fatal("expected short token rejection")}
+func TestNewRejectsInvalidCredentialsAndPublicHTTP(t *testing.T) {
+	if _,err:=New("http://example.com",strings.Repeat("x",32),nil);err==nil{t.Fatal("expected public HTTP rejection")}
+	if _,err:=New("https://media.internal", "short",nil);err==nil{t.Fatal("expected short token rejection")}
 	if _,err:=New("https://media.internal/path",strings.Repeat("x",32),nil);err==nil{t.Fatal("expected path rejection")}
 }
 func TestValidObjectRejectsPathTraversalAndWrongNamespace(t *testing.T){
@@ -22,23 +22,27 @@ func TestValidObjectRejectsPathTraversalAndWrongNamespace(t *testing.T){
 	}
 	if err:=validObject(owner,"identity-evidence-private","users/"+owner+"/0123456789abcdef0123456789abcdef","video/mp4",1024);err==nil{t.Fatal("accepted identity namespace")}
 }
-func TestUploadWaitsForProtectedStatusAndChecksDigest(t *testing.T){
+func TestUploadRequiresReplicaProtectedChecksumMatch(t *testing.T){
 	owner:="123e4567-e89b-12d3-a456-426614174000";key:="users/"+owner+"/0123456789abcdef0123456789abcdef"
 	var server *httptest.Server
-	server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+	server=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		switch r.URL.Path{
 		case "/internal/v1/media/upload-url":
-			w.Header().Set("Content-Type","application/json");io.WriteString(w,`{"upload_url":"https://provider.example/upload","expires_at":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`","max_bytes":4}`)
+			w.Header().Set("Content-Type","application/json")
+			io.WriteString(w,`{"upload_url":"`+server.URL+`/provider-put","expires_at":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`","max_bytes":4}`)
+		case "/provider-put":
+			body,_:=io.ReadAll(r.Body);if string(body)!="test"{t.Errorf("unexpected uploaded bytes %q",body)};w.WriteHeader(http.StatusOK)
 		case "/internal/v1/media/verify":
-			w.Header().Set("Content-Type","application/json");io.WriteString(w,`{"status":"replication_pending","sha256":"9f64a747e1b97f131fabb6b447296c9b6f0201e79b0f9a5b5c4d8f5e0e2f6e9b"}`)
+			w.Header().Set("Content-Type","application/json")
+			io.WriteString(w,`{"status":"replication_pending","sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}`)
 		case "/internal/v1/media/status":
-			w.Header().Set("Content-Type","application/json");io.WriteString(w,`{"status":"protected","size_bytes":4,"sha256":"`+strings.Repeat("0",64)+`"}`)
+			w.Header().Set("Content-Type","application/json")
+			io.WriteString(w,`{"status":"protected","size_bytes":4,"sha256":"`+strings.Repeat("0",64)+`"}`)
 		default: http.NotFound(w,r)
 		}
 	}));defer server.Close()
-	c,err:=New("https://media.internal",strings.Repeat("t",32),server.Client());if err!=nil{t.Fatal(err)}
-	c.base,_=urlParse(server.URL);c.pollInterval=time.Millisecond;c.pollTimeout=20*time.Millisecond
+	c,err:=New(server.URL,strings.Repeat("t",32),server.Client());if err!=nil{t.Fatal(err)}
+	c.pollInterval=time.Millisecond;c.pollTimeout=20*time.Millisecond
 	_,err=c.Upload(context.Background(),owner,"media-private",key,"video/mp4",strings.NewReader("test"),4)
-	if err==nil{t.Fatal("expected checksum mismatch to fail")}
+	if err==nil||!strings.Contains(err.Error(),"does not match"){t.Fatalf("expected protected checksum mismatch, got %v",err)}
 }
-func urlParse(raw string)(*url.URL,error){return url.Parse(raw)}
