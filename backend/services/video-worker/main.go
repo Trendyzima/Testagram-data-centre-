@@ -170,6 +170,10 @@ func runOneWithServices(ctx context.Context, db *pgxpool.Pool, root string, medi
 	if workErr != nil {
 		_, _ = db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$2,lease_until=null,updated_at=now() where id=$1`, j.ID, workErr.Error())
 		_, _ = db.Exec(ctx, `update testagram_video.videos set status=case when exists (select 1 from testagram_video.video_jobs where video_id=$1 and attempts>=3 and status='failed') then 'failed' else 'queued' end,processing_error=$2,updated_at=now() where id=$1`, j.VideoID, workErr.Error())
+		var terminal bool
+		if err := db.QueryRow(ctx, "select attempts>=3 from testagram_video.video_jobs where id=$1", j.ID).Scan(&terminal); err == nil && terminal {
+			if cleanupErr := queueVideoMediaCleanup(ctx, db, j.VideoID); cleanupErr != nil { return errors.Join(workErr, cleanupErr) }
+		}
 		return workErr
 	}
 	if _, err = db.Exec(ctx, `update testagram_video.video_jobs set status='done',lease_until=null,updated_at=now() where id=$1`, j.ID); err != nil {
@@ -403,7 +407,7 @@ func reconcileOrphanedDurableAssets(ctx context.Context, db *pgxpool.Pool) error
 		where v.id is null
 		   or (v.status in ('uploading','queued','failed')
 		       and v.created_at < now()-interval '10 minutes'
-		       and not exists (select 1 from testagram_video.video_jobs j where j.video_id=a.video_id))
+		       and not exists (select 1 from testagram_video.video_jobs j where j.video_id=a.video_id and j.status in ('queued','running')))
 		on conflict(video_id) do nothing
 	`)
 	return err
