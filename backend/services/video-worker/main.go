@@ -181,7 +181,7 @@ func runOneMediaCleanupWithMedia(ctx context.Context, db *pgxpool.Pool, root str
 		order by created_at for update skip locked limit 1
 	)
 	update testagram_video.video_media_cleanup_jobs q
-	set status='running',attempts=q.attempts+1,lease_until=now()+interval '5 minutes',updated_at=now()
+	set status='running',attempts=q.attempts+1,lease_until=now()+interval '20 minutes',updated_at=now()
 	from picked where q.video_id=picked.video_id
 	returning q.video_id::text,q.attempts`).Scan(&videoID, &attempts)
 	if err == pgx.ErrNoRows {
@@ -195,6 +195,10 @@ func runOneMediaCleanupWithMedia(ctx context.Context, db *pgxpool.Pool, root str
 	}
 
 	var removeErr error
+	if media == nil {
+		var durableCount int
+		if err := db.QueryRow(ctx, "select count(*) from testagram_video.video_media_assets where video_id=$1", videoID).Scan(&durableCount); err != nil { removeErr = err } else if durableCount > 0 { removeErr = fmt.Errorf("durable media client is unavailable for %d remote objects", durableCount) }
+	}
 	if media != nil {
 		rows, queryErr := db.Query(ctx, "select owner_id::text,namespace,object_key from testagram_video.video_media_assets where video_id=$1", videoID)
 		if queryErr != nil { removeErr = queryErr } else {
