@@ -200,6 +200,7 @@ func TestChannelSubscriptionRouteRejectsInvalidAndUnauthenticatedRequests(t *tes
 		{"invalid channel ID", http.MethodPost, "/v1/channels/not-a-uuid/subscribe", http.StatusBadRequest},
 		{"unsupported method", http.MethodGet, "/v1/channels/00000000-0000-4000-8000-000000000001/subscribe", http.StatusMethodNotAllowed},
 		{"missing native session", http.MethodPost, "/v1/channels/00000000-0000-4000-8000-000000000001/subscribe", http.StatusUnauthorized},
+		{"missing native session on unsubscribe", http.MethodDelete, "/v1/channels/00000000-0000-4000-8000-000000000001/subscribe", http.StatusUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
