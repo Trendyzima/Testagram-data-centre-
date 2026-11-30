@@ -77,7 +77,7 @@ func New(baseURL, token string, hc *http.Client) (*Client, error) {
 		return nil, errors.New("video media service token must contain at least 32 single-line characters")
 	}
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		hc = &http.Client{Timeout: 2 * time.Hour, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	} else {
 		copyClient := *hc
 		copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
