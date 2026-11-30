@@ -213,10 +213,14 @@ func runOneMediaCleanupWithServices(ctx context.Context, db *pgxpool.Pool, root 
 	var videoID string
 	var attempts int
 	err = tx.QueryRow(ctx, `with picked as (
-		select video_id from testagram_video.video_media_cleanup_jobs
-		where (status='pending' and available_at<=now())
-		   or (status='running' and lease_until<now() and attempts<5)
-		order by created_at for update skip locked limit 1
+		select q.video_id from testagram_video.video_media_cleanup_jobs q
+		where ((q.status='pending' and q.available_at<=now())
+		   or (q.status='running' and q.lease_until<now() and q.attempts<5))
+		  and not exists (
+			select 1 from testagram_video.video_jobs j
+			where j.video_id=q.video_id and j.status='running' and j.lease_until>now()
+		  )
+		order by q.created_at for update of q skip locked limit 1
 	)
 	update testagram_video.video_media_cleanup_jobs q
 	set status='running',attempts=q.attempts+1,lease_until=now()+interval '20 minutes',updated_at=now()
@@ -226,6 +230,13 @@ func runOneMediaCleanupWithServices(ctx context.Context, db *pgxpool.Pool, root 
 		return false, nil
 	}
 	if err != nil {
+		return false, err
+	}
+	// Once cleanup owns the video, prevent queued or expired processing jobs
+	// from being claimed again and recreating provider objects after deletion.
+	if _, err := tx.Exec(ctx, `update testagram_video.video_jobs
+		set status='failed',lease_until=null,last_error=coalesce(last_error,'video deleted during processing'),updated_at=now()
+		where video_id=$1 and status in ('queued','running')`, videoID); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
