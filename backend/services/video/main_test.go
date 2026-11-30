@@ -364,3 +364,10 @@ func TestVideoViewRejectsInvalidPlaybackSessionBeforeDatabaseAccess(t *testing.T
 		}
 	}
 }
+
+func TestVideoMediaNamespacePreservesVisibilityBoundary(t *testing.T) {
+	if got := videoMediaNamespace("private"); got != "media-private" { t.Fatalf("private namespace = %q", got) }
+	for _, visibility := range []string{"public", "unlisted"} {
+		if got := videoMediaNamespace(visibility); got != "media-public" { t.Fatalf("%s namespace = %q", visibility, got) }
+	}
+}
