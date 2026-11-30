@@ -177,8 +177,8 @@ func (s *server) channelRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+		w.Header().Set("Allow", "POST, DELETE")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -210,9 +210,16 @@ func (s *server) channelRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if _, err := tx.Exec(r.Context(), `insert into testagram_video.subscriptions(channel_id,user_id) values($1,$2) on conflict do nothing`, channelID, user); err != nil {
-		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
-		return
+	if r.Method == http.MethodPost {
+		if _, err := tx.Exec(r.Context(), `insert into testagram_video.subscriptions(channel_id,user_id) values($1,$2) on conflict do nothing`, channelID, user); err != nil {
+			http.Error(w, "subscription temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+	} else {
+		if _, err := tx.Exec(r.Context(), `delete from testagram_video.subscriptions where channel_id=$1 and user_id=$2`, channelID, user); err != nil {
+			http.Error(w, "subscription temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	if _, err := tx.Exec(r.Context(), `update testagram_video.channels set subscriber_count=(select count(*) from testagram_video.subscriptions where channel_id=$1),updated_at=now() where id=$1`, channelID); err != nil {
 		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
@@ -222,7 +229,7 @@ func (s *server) channelRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	jsonOut(w, http.StatusOK, map[string]bool{"subscribed": true})
+	jsonOut(w, http.StatusOK, map[string]bool{"subscribed": r.Method == http.MethodPost})
 }
 func validVideoUUID(value string) bool {
 	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
