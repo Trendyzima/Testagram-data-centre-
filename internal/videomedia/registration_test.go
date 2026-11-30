@@ -15,7 +15,8 @@ func TestRegistrationClientRegistersAndRevokesCanonicalAssets(t *testing.T) {
 	token := strings.Repeat("v", 32)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Testagram-Video-Media-Token") != token { t.Errorf("registration token missing or incorrect") }
-		if r.Method != http.MethodPost { t.Errorf("method = %s, want POST", r.Method) }
+		if r.URL.Path == "/internal/video/media-assets/readyz" && r.Method != http.MethodGet { t.Errorf("readiness method = %s, want GET",r.Method) }
+		if r.URL.Path != "/internal/video/media-assets/readyz" && r.Method != http.MethodPost { t.Errorf("method = %s, want POST", r.Method) }
 		w.Header().Set("Content-Type","application/json")
 		switch r.URL.Path {
 		case "/internal/video/media-assets/readyz":
