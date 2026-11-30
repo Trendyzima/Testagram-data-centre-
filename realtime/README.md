@@ -7,7 +7,7 @@ This Worker is a transport layer only. Testagram Backend native authentication a
 - Browser connects to /v1/realtime/conversations/{conversation_id} with an Authorization Bearer ticket minted by Backend.
 - Ticket is HMAC-SHA256 signed by Backend and contains issuer, audience, subject, conversation ID, scope, issued-at, expiry and random token ID.
 - Tickets are conversation-scoped, expire within five minutes, and are never placed in query strings.
-- The Worker accepts only exact configured browser origins.
+- Browser clients must present one of the exact configured origins. Native clients may omit the Origin header, but still require a valid short-lived Backend-signed ticket before upgrade.
 - Browser WebSockets are receive-only except for ping frames. Message creation/edit/delete must use Backend APIs, where membership, blocks, visibility, idempotency and durable Neon writes are enforced.
 - Backend publishes only after its Neon transaction commits, using an HMAC signature over the exact raw event body.
 - The Worker rejects unsigned publish requests, streams request bodies with a 64 KiB cap, and limits each user to five concurrent sockets per conversation.
@@ -24,7 +24,7 @@ Set REALTIME_ALLOWED_ORIGINS to the exact approved Testagram web origins. The co
 
 ## Deployment status
 
-This Worker is not deployed or routed publicly by this branch. It requires Backend endpoints for ticket issuance, conversation membership authorization, durable message writes and signed event publication. It also requires Cloudflare account binding, secrets, custom-domain routing, abuse controls, metrics and load tests. Do not expose the Worker or claim production realtime readiness until those dependencies are implemented and tested.
+The Wrangler configuration now declares the `realtime.testagram.site/*` route, but this source change does not deploy the Worker or create DNS. Runtime availability still requires the Cloudflare deployment and DNS record. It requires Backend endpoints for ticket issuance, conversation membership authorization, durable message writes and signed event publication. It also requires Cloudflare account binding, secrets, custom-domain routing, abuse controls, metrics and load tests. Do not expose the Worker or claim production realtime readiness until those dependencies are implemented and tested.
 
 
 ## Authenticated call signaling rooms
@@ -39,3 +39,14 @@ The same Durable Object service also provides a short-lived, Backend-authorized 
 - Durable messages and call state remain in Backend/Neon. This Worker is ephemeral signaling only; clients cannot write messages through it.
 
 Conversation subscriptions continue to use the separate conversation:read scope and remain receive-only. A media ticket cannot access the conversation event route, and a conversation ticket cannot open a media signaling room.
+
+
+## Current one-to-one WebRTC transport integration
+
+The signaling room accepts call lifecycle events published from the Backend transactional outbox: `call.created`, `call.participant.joined`, `call.participant.left` and `call.ended`. These events are advisory delivery; PostgreSQL remains authoritative for call state and participant membership.
+
+Backend issues `media:signal` tickets bound to the call UUID only after the authenticated user is an active participant. The client connects to `/v1/realtime/rooms/{call_id}` and exchanges bounded SDP offer/answer and ICE candidate frames. The signaling worker stamps sender identity from the signed ticket; clients cannot choose their sender ID. Backend also issues expiring coturn REST credentials, not static TURN passwords.
+
+The media path uses WebRTC DTLS-SRTP transport encryption. **This is not Testagram end-to-end encryption**: the current release metadata must continue to report `e2ee_enabled=false`. Do not display an E2EE lock claim. TURN endpoints and the shared secret must be provisioned separately, with UDP relay ports and TLS/TCP fallback reachable from the public internet. No call may be created if Backend cannot issue both scoped signaling tickets and time-limited TURN credentials.
+
+Peer-to-peer call sessions are limited to two participants. Audio Spaces and multi-party calls require a separately deployed SFU and are not enabled by this signaling room.
