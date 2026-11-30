@@ -53,7 +53,12 @@ func main() {
 		mediaClient, err = videomedia.New(mustEnv("VIDEO_MEDIA_API_URL"), mustEnv("VIDEO_MEDIA_INTERNAL_TOKEN"), nil)
 		if err != nil { log.Fatal(err) }
 	}
+	lastOrphanReconcile := time.Time{}
 	for {
+		if mediaClient != nil && time.Since(lastOrphanReconcile) >= time.Minute {
+			if err := reconcileOrphanedDurableAssets(context.Background(), db); err != nil { log.Printf("video durable orphan reconciliation: %v", err) }
+			lastOrphanReconcile = time.Now()
+		}
 		worked, cleanupErr := runOneMediaCleanupWithMedia(context.Background(), db, root, mediaClient)
 		if cleanupErr != nil {
 			log.Printf("video media cleanup: %v", cleanupErr)
@@ -319,4 +324,19 @@ func cleanupStaleTempSources() {
 	for _, path := range paths {
 		if err := os.Remove(path); err != nil { log.Printf("remove stale video source %s: %v", filepath.Base(path), err) }
 	}
+}
+
+func reconcileOrphanedDurableAssets(ctx context.Context, db *pgxpool.Pool) error {
+	_, err := db.Exec(ctx, `
+		insert into testagram_video.video_media_cleanup_jobs(video_id,status,attempts,available_at)
+		select distinct a.video_id,'pending',0,now()
+		from testagram_video.video_media_assets a
+		left join testagram_video.videos v on v.id=a.video_id
+		where v.id is null
+		   or (v.status in ('uploading','queued','failed')
+		       and v.created_at < now()-interval '10 minutes'
+		       and not exists (select 1 from testagram_video.video_jobs j where j.video_id=a.video_id))
+		on conflict(video_id) do nothing
+	`)
+	return err
 }
