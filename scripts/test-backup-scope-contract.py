@@ -18,6 +18,11 @@ class BackupScopeContract(unittest.TestCase):
             'federation_database_included=',
             'neon_database_required=false',
             'media_bytes_included=false',
+            'local_video_media_included=$local_video_media_included',
+            'local_video_media_bytes=$local_video_media_bytes',
+            'local_video_media_files=$local_video_media_files',
+            'video-media.tar.gz',
+            'video-media.sha256',
             'external_identity_documents_included=false',
         ):
             self.assertIn(required, source)
@@ -33,6 +38,13 @@ class BackupScopeContract(unittest.TestCase):
             "federation_database_included=true",
             "neon_database_required=false",
             "media_bytes_included=false",
+            "local_video_media_included=true",
+            "local_video_media_files=",
+            "local_video_media_bytes=",
+            "video-media.tar.gz",
+            "video-media.sha256",
+            "sha256sum -c",
+            "restored_video_files",
             "external_identity_documents_included=false",
             "DATA CENTRE SERVICE DATABASE RESTORE DRILL PASSED",
         ):
