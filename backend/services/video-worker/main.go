@@ -29,6 +29,7 @@ type job struct {
 	Namespace string
 	SourceSHA string
 	SourceSize int64
+	LeaseToken string
 }
 
 func main() {
@@ -112,9 +113,9 @@ func runOneWithServices(ctx context.Context, db *pgxpool.Pool, root string, medi
     order by created_at for update skip locked limit 1
   )
   update testagram_video.video_jobs q
-  set status='running',attempts=q.attempts+1,lease_until=now()+interval '15 minutes',updated_at=now()
+  set status='running',attempts=q.attempts+1,lease_token=gen_random_uuid(),lease_until=now()+interval '15 minutes',updated_at=now()
   from picked where q.id=picked.id
-  returning q.id,q.video_id,q.kind,(select original_object_key from testagram_video.videos v where v.id=q.video_id),(select owner_id::text from testagram_video.videos v where v.id=q.video_id),(select case when visibility='private' then 'media-private' else 'media-public' end from testagram_video.videos v where v.id=q.video_id),(select coalesce(original_sha256,'') from testagram_video.videos v where v.id=q.video_id),(select original_size_bytes from testagram_video.videos v where v.id=q.video_id)`).Scan(&j.ID, &j.VideoID, &j.Kind, &j.Source, &j.OwnerID, &j.Namespace, &j.SourceSHA, &j.SourceSize)
+  returning q.id,q.video_id,q.kind,(select original_object_key from testagram_video.videos v where v.id=q.video_id),(select owner_id::text from testagram_video.videos v where v.id=q.video_id),(select case when visibility='private' then 'media-private' else 'media-public' end from testagram_video.videos v where v.id=q.video_id),(select coalesce(original_sha256,'') from testagram_video.videos v where v.id=q.video_id),(select original_size_bytes from testagram_video.videos v where v.id=q.video_id),q.lease_token::text`).Scan(&j.ID, &j.VideoID, &j.Kind, &j.Source, &j.OwnerID, &j.Namespace, &j.SourceSHA, &j.SourceSize, &j.LeaseToken)
 	if err == pgx.ErrNoRows {
 		return nil
 	}
@@ -124,7 +125,7 @@ func runOneWithServices(ctx context.Context, db *pgxpool.Pool, root string, medi
 	if err = tx.Commit(ctx); err != nil {
 		return err
 	}
-	stopHeartbeat := startVideoJobHeartbeat(ctx, db, j.ID)
+	stopHeartbeat := startVideoJobHeartbeat(ctx, db, j.ID, j.LeaseToken)
 	defer stopHeartbeat()
 
 	sourcePath := filepath.Join(root, j.Source)
@@ -167,7 +168,9 @@ func runOneWithServices(ctx context.Context, db *pgxpool.Pool, root string, medi
 		workErr = persistGeneratedAssets(ctx, db, media, registration, root, j.VideoID, j.OwnerID, "media-public", generatedAssetVisibility(), j.Kind)
 	}
 	if workErr != nil {
-		_, _ = db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$2,lease_until=null,updated_at=now() where id=$1`, j.ID, workErr.Error())
+		tag, updateErr := db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$3,lease_token=null,lease_until=null,updated_at=now() where id=$1 and lease_token=$2 and status='running'`, j.ID, j.LeaseToken, workErr.Error())
+		if updateErr != nil { return errors.Join(workErr, updateErr) }
+		if tag.RowsAffected() != 1 { return fmt.Errorf("video job %s lease was lost before failure could be recorded: %w", j.ID, workErr) }
 		_, _ = db.Exec(ctx, `update testagram_video.videos set status=case when exists (select 1 from testagram_video.video_jobs where video_id=$1 and attempts>=3 and status='failed') then 'failed' else 'queued' end,processing_error=$2,updated_at=now() where id=$1`, j.VideoID, workErr.Error())
 		var terminal bool
 		if err := db.QueryRow(ctx, "select attempts>=3 from testagram_video.video_jobs where id=$1", j.ID).Scan(&terminal); err == nil && terminal {
@@ -175,9 +178,9 @@ func runOneWithServices(ctx context.Context, db *pgxpool.Pool, root string, medi
 		}
 		return workErr
 	}
-	if _, err = db.Exec(ctx, `update testagram_video.video_jobs set status='done',lease_until=null,updated_at=now() where id=$1`, j.ID); err != nil {
-		return err
-	}
+	tag, err := db.Exec(ctx, `update testagram_video.video_jobs set status='done',lease_token=null,lease_until=null,updated_at=now() where id=$1 and lease_token=$2 and status='running'`, j.ID, j.LeaseToken)
+	if err != nil { return err }
+	if tag.RowsAffected() != 1 { return fmt.Errorf("video job %s lease was lost before completion", j.ID) }
 	if j.Kind == "poster" && media == nil {
 		if _, err = db.Exec(ctx, `update testagram_video.videos set poster_object_key=$2,updated_at=now() where id=$1`, j.VideoID, filepath.Join("videos", "posters", j.VideoID, "poster.jpg")); err != nil { return err }
 	}
@@ -404,7 +407,7 @@ func reconcileOrphanedDurableAssets(ctx context.Context, db *pgxpool.Pool) error
 	return err
 }
 
-func startVideoJobHeartbeat(parent context.Context, db *pgxpool.Pool, jobID string) func() {
+func startVideoJobHeartbeat(parent context.Context, db *pgxpool.Pool, jobID, leaseToken string) func() {
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	go func() {
@@ -417,7 +420,7 @@ func startVideoJobHeartbeat(parent context.Context, db *pgxpool.Pool, jobID stri
 				return
 			case <-ticker.C:
 				heartbeatCtx, heartbeatCancel := context.WithTimeout(ctx, 5*time.Second)
-				tag, err := db.Exec(heartbeatCtx, "update testagram_video.video_jobs set lease_until=now()+interval '15 minutes',updated_at=now() where id=$1 and status='running'", jobID)
+				tag, err := db.Exec(heartbeatCtx, "update testagram_video.video_jobs set lease_until=now()+interval '15 minutes',updated_at=now() where id=$1 and lease_token=$2 and status='running'", jobID, leaseToken)
 				heartbeatCancel()
 				if err != nil { log.Printf("video job lease heartbeat %s: %v", jobID, err) } else if tag.RowsAffected() != 1 { log.Printf("video job lease heartbeat %s: job is no longer running", jobID) }
 			}
