@@ -205,7 +205,7 @@ jobs:
             docker network rm "$network" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
-          docker run -d --name testagram-media-migrate-db --network "$network" -p 127.0.0.1:55432:5432 \
+          docker run -d --name testagram-media-migrate-db --network "$network" \
             --network-alias db --network-alias postgres --network-alias federation-db \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=testagram -e POSTGRES_DB=postgres \
             postgres:17-alpine
