@@ -482,7 +482,9 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 		result, uploadErr := s.media.Upload(r.Context(), user, mediaNamespace, objectKey, contentType, file, hdr.Size)
 		if uploadErr != nil {
 			log.Printf("durable original upload %s: %v", videoID, uploadErr)
-			if cleanupErr := s.media.Delete(r.Context(), user, user, mediaNamespace, objectKey); cleanupErr != nil { log.Printf("cleanup ambiguous durable upload %s: %v", videoID, cleanupErr) }
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if cleanupErr := s.media.Delete(cleanupCtx, user, user, mediaNamespace, objectKey); cleanupErr != nil { log.Printf("cleanup ambiguous durable upload %s: %v", videoID, cleanupErr) }
+			cleanupCancel()
 			s.failVideoUpload(r.Context(), reservationID, videoID, "durable original upload or replica verification failed")
 			reservationFinalized = true
 			http.Error(w, "durable media storage is unavailable", http.StatusServiceUnavailable)
@@ -519,10 +521,12 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 	}
 	if err = s.completeVideoUpload(r.Context(), reservationID, videoID, objectKey, copied, originalSHA, user, mediaNamespace, mediaContentType); err != nil {
 		if s.media != nil && originalSHA != "" {
-			if recordErr := s.recordDurableOrphan(r.Context(), reservationID, videoID, user, mediaNamespace, objectKey, mediaContentType, copied, originalSHA); recordErr != nil {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if recordErr := s.recordDurableOrphan(cleanupCtx, reservationID, videoID, user, mediaNamespace, objectKey, mediaContentType, copied, originalSHA); recordErr != nil {
 				log.Printf("record orphaned durable original %s: %v", videoID, recordErr)
-				_ = s.media.Delete(r.Context(), user, user, mediaNamespace, objectKey)
+				_ = s.media.Delete(cleanupCtx, user, user, mediaNamespace, objectKey)
 			}
+			cleanupCancel()
 		} else {
 			_ = os.Remove(filepath.Join(s.mediaDir, objectKey))
 			s.failVideoUpload(r.Context(), reservationID, videoID, "upload metadata update failed")
@@ -533,7 +537,9 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err = s.db.Exec(r.Context(), "insert into testagram_video.video_jobs(video_id,kind) values($1,'transcode'),($1,'poster')", videoID); err != nil {
 		if s.media != nil {
-			if cleanupErr := s.queueVideoMediaCleanup(r.Context(), videoID); cleanupErr != nil { log.Printf("queue durable video cleanup %s: %v", videoID, cleanupErr); _ = s.media.Delete(r.Context(), user, user, mediaNamespace, objectKey) }
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if cleanupErr := s.queueVideoMediaCleanup(cleanupCtx, videoID); cleanupErr != nil { log.Printf("queue durable video cleanup %s: %v", videoID, cleanupErr); _ = s.media.Delete(cleanupCtx, user, user, mediaNamespace, objectKey) }
+			cleanupCancel()
 		} else {
 			_ = os.Remove(filepath.Join(s.mediaDir, objectKey))
 			s.failVideoUpload(r.Context(), reservationID, videoID, "job creation failed")
