@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -71,4 +72,33 @@ func TestRevokeAssetsChunksLargeHLSAssetSets(t *testing.T) {
 	if len(batches) != 3 || batches[0] != 100 || batches[1] != 100 || batches[2] != 5 {
 		t.Fatalf("revocation batch sizes = %v, want [100 100 5]", batches)
 	}
+}
+
+func TestPublishAssetsUsesCreatorSessionNotWorkerRegistrationToken(t *testing.T) {
+	owner := "123e4567-e89b-12d3-a456-426614174000"
+	creatorToken := "native-session-token-123456789"
+	keys := []string{
+		"users/" + owner + "/" + strings.Repeat("a", 32),
+		"users/" + owner + "/" + strings.Repeat("b", 32),
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/video/media-assets/publish" || r.Method != http.MethodPost {
+			t.Fatalf("unexpected publication request %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer "+creatorToken {
+			t.Errorf("creator session not forwarded: %q", r.Header.Get("Authorization"))
+		}
+		if r.Header.Get("X-Testagram-Video-Media-Token") != "" {
+			t.Error("worker registration token must not authorize publication")
+		}
+		var in struct { OwnerID string `json:"owner_id"`; Keys []string `json:"keys"` }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil { t.Fatal(err) }
+		if in.OwnerID != owner || len(in.Keys) != len(keys) { t.Errorf("unexpected publication payload: %+v", in) }
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"ok":true,"status":"public","assets":%d}`, len(keys))
+	}))
+	defer server.Close()
+	client, err := NewRegistration(server.URL, strings.Repeat("w", 32), nil)
+	if err != nil { t.Fatal(err) }
+	if err := client.PublishAssets(context.Background(), owner, keys, creatorToken); err != nil { t.Fatal(err) }
 }
