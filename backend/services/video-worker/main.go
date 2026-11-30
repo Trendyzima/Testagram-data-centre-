@@ -245,19 +245,24 @@ func runOneMediaCleanupWithServices(ctx context.Context, db *pgxpool.Pool, root 
 	}
 	var removeErr error
 	if media != nil {
-		rows, queryErr := db.Query(ctx, "select owner_id::text,namespace,object_key from testagram_video.video_media_assets where video_id=$1", videoID)
+		rows, queryErr := db.Query(ctx, "select owner_id::text,namespace,object_key,role from testagram_video.video_media_assets where video_id=$1", videoID)
 		if queryErr != nil { removeErr = queryErr } else {
-			type asset struct { owner, namespace, key string }
+			type asset struct { owner, namespace, key, role string }
 			assets := make([]asset, 0)
-			for rows.Next() { var a asset; if scanErr := rows.Scan(&a.owner,&a.namespace,&a.key); scanErr != nil { removeErr = scanErr; break }; assets = append(assets,a) }
+			for rows.Next() { var a asset; if scanErr := rows.Scan(&a.owner,&a.namespace,&a.key,&a.role); scanErr != nil { removeErr = scanErr; break }; assets = append(assets,a) }
 			if rows.Err() != nil && removeErr == nil { removeErr = rows.Err() }; rows.Close()
+			if removeErr == nil && registration != nil {
+				cdnKeys := make([]string,0,len(assets))
+				cdnOwner := ""
+				for _,a := range assets { if a.role == "original" { continue }; if cdnOwner == "" { cdnOwner = a.owner }; if a.owner != cdnOwner { removeErr = errors.New("video media cleanup contains multiple owners"); break }; cdnKeys = append(cdnKeys,a.key) }
+				if removeErr == nil && len(cdnKeys) > 0 {
+					// Revoke all CDN records in one Backend transaction before
+					// deleting any provider objects.
+					if err := registration.RevokeAssets(ctx,cdnOwner,cdnKeys); err != nil { removeErr = fmt.Errorf("revoke video CDN assets: %w",err) }
+				}
+			}
 			for _, a := range assets {
 				if removeErr != nil { break }
-				// Revoke the CDN ledger first so no new public reads can begin
-				// while the durable B2/R2 deletion is being retried.
-				if registration != nil {
-					if err := registration.Revoke(ctx,a.owner,a.key); err != nil { removeErr = fmt.Errorf("revoke CDN asset %s: %w",a.key,err); break }
-				}
 				if err := media.DeleteAndWait(ctx,a.owner,a.owner,a.namespace,a.key); err != nil { removeErr = fmt.Errorf("delete durable asset %s: %w",a.key,err); break }
 			}
 			if removeErr == nil { _, removeErr = db.Exec(ctx,"delete from testagram_video.video_media_assets where video_id=$1",videoID) }
