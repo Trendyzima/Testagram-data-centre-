@@ -105,7 +105,11 @@ func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "database unavailable", 503)
 		return
 	}
-	if s.media != nil { if err := s.media.Ready(r.Context()); err != nil { http.Error(w, "durable media unavailable", 503); return }; if s.publicCDNBaseURL == "" || s.registration == nil { http.Error(w, "public CDN registration unavailable", 503); return } }
+	if s.media != nil {
+		if err := s.media.Ready(r.Context()); err != nil { http.Error(w, "durable media unavailable", 503); return }
+		if s.publicCDNBaseURL == "" || s.registration == nil { http.Error(w, "public CDN registration unavailable", 503); return }
+		if err := s.registration.Ready(r.Context()); err != nil { http.Error(w, "Backend CDN registration unavailable", 503); return }
+	}
 	jsonOut(w, 200, map[string]any{"ready": true})
 }
 
