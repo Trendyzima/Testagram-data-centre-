@@ -461,7 +461,7 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 		contentType := strings.TrimSpace(strings.Split(hdr.Header.Get("Content-Type"), ";")[0])
 		if contentType == "" || contentType == "application/octet-stream" {
 			switch strings.ToLower(filepath.Ext(hdr.Filename)) {
-			case ".mp4", ".mov": contentType = "video/mp4"
+			case ".mp4": contentType = "video/mp4"
 			case ".webm": contentType = "video/webm"
 			}
 		}
