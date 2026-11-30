@@ -53,3 +53,41 @@ func TestUploadRequiresReplicaProtectedChecksumMatch(t *testing.T){
 	_,err=c.Upload(context.Background(),owner,"media-private",key,"video/mp4",strings.NewReader("test"),4)
 	if err==nil||!strings.Contains(err.Error(),"does not match"){t.Fatalf("expected protected checksum mismatch, got %v",err)}
 }
+
+
+func TestWaitProtectedRecoversInterruptedUploadAndReplicationFailure(t *testing.T) {
+	owner := "123e4567-e89b-12d3-a456-426614174000"
+	key := "users/" + owner + "/0123456789abcdef0123456789abcdef"
+	digest := "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+	statuses := 0
+	verifications := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/internal/v1/media/status":
+			statuses++
+			if statuses == 1 {
+				io.WriteString(w, `{"status":"upload_pending","content_type":"video/mp4","size_bytes":4,"sha256":""}`)
+			} else if statuses == 2 {
+				io.WriteString(w, `{"status":"replication_failed","content_type":"video/mp4","size_bytes":4,"sha256":"`+digest+`"}`)
+			} else {
+				io.WriteString(w, `{"status":"protected","content_type":"video/mp4","size_bytes":4,"sha256":"`+digest+`"}`)
+			}
+		case "/internal/v1/media/verify":
+			verifications++
+			var in verifyRequest
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil { t.Errorf("decode verification request: %v", err) }
+			if in.ContentType != "video/mp4" || in.SHA256 != digest || in.SizeBytes != 4 { t.Errorf("verification did not preserve object identity: %+v", in) }
+			io.WriteString(w, `{"status":"replication_pending","sha256":"`+digest+`"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client, err := New(server.URL, strings.Repeat("t", 32), server.Client())
+	if err != nil { t.Fatal(err) }
+	client.pollInterval = time.Millisecond
+	client.pollTimeout = time.Second
+	if err := client.WaitProtected(context.Background(), owner, "media-public", key, 4, digest); err != nil { t.Fatal(err) }
+	if statuses != 3 || verifications != 2 { t.Fatalf("status/verification calls = %d/%d, want 3/2", statuses, verifications) }
+}
