@@ -265,7 +265,9 @@ func (s *server) publicChannel(w http.ResponseWriter, r *http.Request, channelID
 			return
 		}
 		result.Videos = append(result.Videos, map[string]any{
-			"id": id, "title": title, "description": description, "duration_ms": durationMS,
+			"id": id, "channel_id": result.ID, "channel_name": result.Name,
+			"channel_handle": result.Handle, "subscriber_count": result.Subscribers,
+			"title": title, "description": description, "duration_ms": durationMS,
 			"width": width, "height": height, "views": views, "likes": likes, "comments": comments,
 			"published_at": publishedAt, "poster_url": "/api/video/uploads/" + id + "/poster",
 		})
