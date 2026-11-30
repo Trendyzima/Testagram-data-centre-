@@ -39,6 +39,7 @@ type uploadRequest struct {
 	SizeBytes int64 `json:"size_bytes"`
 }
 type uploadGrant struct {
+	IntentID string `json:"intent_id"`
 	UploadURL string `json:"upload_url"`
 	ExpiresAt time.Time `json:"expires_at"`
 	MaxBytes int64 `json:"max_bytes"`
@@ -91,7 +92,7 @@ func (c *Client) Upload(ctx context.Context, owner, namespace, key, contentType 
 	in := uploadRequest{OwnerID:owner, Namespace:namespace, Key:key, ContentType:contentType, SizeBytes:size}
 	var grant uploadGrant
 	if err := c.post(ctx, "/upload-url", in, &grant); err != nil { return UploadResult{}, fmt.Errorf("create media upload grant: %w", err) }
-	if !validProviderURL(grant.UploadURL, grant.Primary) || grant.Primary != "backblaze_b2" || grant.MaxBytes != size || !grant.ExpiresAt.After(time.Now()) {
+	if grant.IntentID == "" || !validProviderURL(grant.UploadURL, grant.Primary) || grant.Primary != "backblaze_b2" || grant.MaxBytes != size || !grant.ExpiresAt.After(time.Now()) || grant.ExpiresAt.After(time.Now().Add(time.Hour+30*time.Second)) {
 		return UploadResult{}, errors.New("media service returned an invalid upload grant")
 	}
 	hash := sha256.New()
