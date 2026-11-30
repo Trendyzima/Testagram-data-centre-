@@ -28,6 +28,7 @@ proxies the supported public product routes to this service.
 |---|---|---|---|
 | `/v1/channels` | GET | Testagram-native user session | List channels owned by the authenticated creator |
 | `/v1/channels` | POST | Testagram-native user session | Create a creator channel |
+| `/v1/channels/{channel_id}` | GET | Public channel data only | Read a public creator profile and up to 50 public, ready videos |
 | `/v1/subscriptions` | GET | Testagram-native user session | List the authenticated user's subscribed channel IDs |
 | `/v1/channels/{channel_id}/subscribe` | POST | Testagram-native user session | Idempotently subscribe to an existing channel |
 | `/v1/channels/{channel_id}/subscribe` | DELETE | Testagram-native user session | Idempotently unsubscribe from an existing channel |
