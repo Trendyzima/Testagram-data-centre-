@@ -230,7 +230,7 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "feed failed", 500)
 			return
 		}
-		v.PosterURL = "/v1/videos/" + v.ID + "/poster"
+		v.PosterURL = "/api/video/uploads/" + v.ID + "/poster"
 		out = append(out, v)
 	}
 	if err := rows.Err(); err != nil {
