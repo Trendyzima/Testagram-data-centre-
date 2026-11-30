@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"strings"
 	"strconv"
+	"sync"
 	"path/filepath"
 	"time"
 )
@@ -472,43 +473,97 @@ func persistGeneratedAssets(ctx context.Context, db *pgxpool.Pool, media *videom
 	var output string
 	if kind == "poster" { output = filepath.Join(root, "videos", "posters", videoID) } else if kind == "transcode" { output = filepath.Join(root, "videos", "hls", videoID) } else { return fmt.Errorf("unknown generated asset kind %q", kind) }
 	if err := validateGeneratedOutput(output, kind); err != nil { return err }
-	return filepath.WalkDir(output, func(path string, entry os.DirEntry, walkErr error) error {
+	paths := make([]string, 0, 128)
+	if err := filepath.WalkDir(output, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil { return walkErr }
 		if entry.IsDir() { return nil }
 		if !entry.Type().IsRegular() { return fmt.Errorf("generated asset is not a regular file: %s", path) }
-		contentType, err := generatedAssetContentType(path); if err != nil { return err }
-		f, err := os.Open(path); if err != nil { return err }
-		h := sha256.New()
-		info, statErr := f.Stat()
-		if statErr != nil { f.Close(); return statErr }
-		if _, err = io.Copy(h, f); err != nil { f.Close(); return err }
-		if err = f.Close(); err != nil { return err }
-		digest := hex.EncodeToString(h.Sum(nil))
-		rel, err := filepath.Rel(output, path); if err != nil { return err }
-		role := "hls:" + filepath.ToSlash(rel)
-		if kind == "poster" { role = "poster" }
-		keyHash := sha256.Sum256([]byte(videoID + "\x00" + role))
-		key := fmt.Sprintf("users/%s/%x", owner, keyHash[:16])
-		state, statusErr := media.Status(ctx, owner, namespace, key)
-		if statusErr == nil && state.Status != "deleted" && state.Status != "delete_pending" {
-			if state.SizeBytes != info.Size() { return fmt.Errorf("generated asset size collision for %s", role) }
-			if state.Status == "protected" {
-				if state.SHA256 != digest { return fmt.Errorf("protected generated asset content changed for %s", role) }
-			} else if err := media.WaitProtected(ctx, owner, namespace, key, info.Size(), digest); err != nil { return err }
-		} else {
-			if statusErr != nil && !strings.Contains(statusErr.Error(), "HTTP 404") { return statusErr }
-			f, err = os.Open(path); if err != nil { return err }
-			_, uploadErr := media.Upload(ctx, owner, namespace, key, contentType, f, info.Size())
-			closeErr := f.Close()
-			if uploadErr != nil { return uploadErr }; if closeErr != nil { return closeErr }
-		}
-		_, err = db.Exec(ctx, `insert into testagram_video.video_media_assets(video_id,owner_id,namespace,role,object_key,content_type,size_bytes,sha256)
-			values($1,$2,$3,$4,$5,$6,$7,$8) on conflict(video_id,role,object_key) do nothing`, videoID, owner, namespace, role, key, contentType, info.Size(), digest)
-		if err != nil { return fmt.Errorf("record protected generated asset %s: %w", role, err) }
-		if err := registration.Register(ctx, videomedia.RegistrationAsset{OwnerID:owner,Key:key,Namespace:namespace,Visibility:visibility,ContentType:contentType,SizeBytes:info.Size(),SHA256:digest}); err != nil { return fmt.Errorf("register generated asset %s with Backend CDN: %w", role, err) }
-		if kind == "poster" {
-			if _, err := db.Exec(ctx, "update testagram_video.videos set poster_object_key=$2,updated_at=now() where id=$1", videoID, key); err != nil { return err }
-		}
+		paths = append(paths, path)
 		return nil
-	})
+	}); err != nil { return err }
+	if len(paths) == 0 { return errors.New("generated video asset directory is empty") }
+
+	workCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	jobs := make(chan string)
+	var wg sync.WaitGroup
+	var errMu sync.Mutex
+	var firstErr error
+	setErr := func(err error) {
+		errMu.Lock()
+		if firstErr == nil { firstErr = err; cancel() }
+		errMu.Unlock()
+	}
+	workers := 8
+	if len(paths) < workers { workers = len(paths) }
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for path := range jobs {
+				if workCtx.Err() != nil { return }
+				if err := persistGeneratedAsset(workCtx, db, media, registration, output, videoID, owner, namespace, visibility, kind, path); err != nil {
+					setErr(err)
+					return
+				}
+			}
+		}()
+	}
+send:
+	for _, path := range paths {
+		select {
+		case jobs <- path:
+		case <-workCtx.Done():
+			break send
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	if firstErr != nil { return firstErr }
+	if err := ctx.Err(); err != nil { return err }
+	return nil
+}
+
+func persistGeneratedAsset(ctx context.Context, db *pgxpool.Pool, media *videomedia.Client, registration *videomedia.RegistrationClient, output, videoID, owner, namespace, visibility, kind, path string) error {
+	contentType, err := generatedAssetContentType(path)
+	if err != nil { return err }
+	f, err := os.Open(path)
+	if err != nil { return err }
+	h := sha256.New()
+	info, statErr := f.Stat()
+	if statErr != nil { f.Close(); return statErr }
+	if _, err = io.Copy(h, f); err != nil { f.Close(); return err }
+	if err = f.Close(); err != nil { return err }
+	digest := hex.EncodeToString(h.Sum(nil))
+	rel, err := filepath.Rel(output, path)
+	if err != nil { return err }
+	role := "hls:" + filepath.ToSlash(rel)
+	if kind == "poster" { role = "poster" }
+	keyHash := sha256.Sum256([]byte(videoID + "\x00" + role))
+	key := fmt.Sprintf("users/%s/%x", owner, keyHash[:16])
+	state, statusErr := media.Status(ctx, owner, namespace, key)
+	if statusErr == nil && state.Status != "deleted" && state.Status != "delete_pending" {
+		if state.SizeBytes != info.Size() { return fmt.Errorf("generated asset size collision for %s", role) }
+		if state.Status == "protected" {
+			if state.SHA256 != digest { return fmt.Errorf("protected generated asset content changed for %s", role) }
+		} else if err := media.WaitProtected(ctx, owner, namespace, key, info.Size(), digest); err != nil { return err }
+	} else {
+		if statusErr != nil && !strings.Contains(statusErr.Error(), "HTTP 404") { return statusErr }
+		f, err = os.Open(path)
+		if err != nil { return err }
+		_, uploadErr := media.Upload(ctx, owner, namespace, key, contentType, f, info.Size())
+		closeErr := f.Close()
+		if uploadErr != nil { return uploadErr }
+		if closeErr != nil { return closeErr }
+	}
+	_, err = db.Exec(ctx, `insert into testagram_video.video_media_assets(video_id,owner_id,namespace,role,object_key,content_type,size_bytes,sha256)
+		values($1,$2,$3,$4,$5,$6,$7,$8) on conflict(video_id,role,object_key) do nothing`, videoID, owner, namespace, role, key, contentType, info.Size(), digest)
+	if err != nil { return fmt.Errorf("record protected generated asset %s: %w", role, err) }
+	if err := registration.Register(ctx, videomedia.RegistrationAsset{OwnerID:owner,Key:key,Namespace:namespace,Visibility:visibility,ContentType:contentType,SizeBytes:info.Size(),SHA256:digest}); err != nil {
+		return fmt.Errorf("register generated asset %s with Backend CDN: %w", role, err)
+	}
+	if kind == "poster" {
+		if _, err := db.Exec(ctx, "update testagram_video.videos set poster_object_key=$2,updated_at=now() where id=$1", videoID, key); err != nil { return err }
+	}
+	return nil
 }
