@@ -19,3 +19,5 @@ create table if not exists testagram_video.video_media_assets (
 );
 create index if not exists video_media_assets_cleanup_idx
   on testagram_video.video_media_assets(video_id, owner_id);
+
+alter table testagram_video.video_media_assets enable row level security;
