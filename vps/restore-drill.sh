@@ -32,9 +32,26 @@ test -s "$STAGE/components.sha256" || { echo "Per-database checksum manifest mis
 grep -qx 'backup_scope=data_centre_and_service_metadata' "$STAGE/metadata.txt" || { echo "Backup scope does not identify the Data Centre service databases" >&2; exit 1; }
 grep -qx 'neon_database_required=false' "$STAGE/metadata.txt" || { echo "Legacy Neon database dependency is still present" >&2; exit 1; }
 grep -qx 'media_bytes_included=false' "$STAGE/metadata.txt" || { echo "Unexpected media backup scope metadata" >&2; exit 1; }
+grep -qx 'provider_media_bytes_included=false' "$STAGE/metadata.txt" || { echo "Provider media object backup scope must be explicit" >&2; exit 1; }
 grep -qx 'external_identity_documents_included=false' "$STAGE/metadata.txt" || { echo "Unexpected external identity-document backup scope metadata" >&2; exit 1; }
 grep -Eq '^media_database_included=(true|false)$' "$STAGE/metadata.txt" || { echo "Media database inclusion state is missing" >&2; exit 1; }
 grep -Eq '^federation_database_included=(true|false)$' "$STAGE/metadata.txt" || { echo "Federation database inclusion state is missing" >&2; exit 1; }
+grep -Eq '^local_video_media_included=(true|false)$' "$STAGE/metadata.txt" || { echo "Local video media inclusion state is missing" >&2; exit 1; }
+grep -Eq '^local_video_media_files=[0-9]+$' "$STAGE/metadata.txt" || { echo "Local video media file count is missing" >&2; exit 1; }
+grep -Eq '^local_video_media_bytes=[0-9]+$' "$STAGE/metadata.txt" || { echo "Local video media byte count is missing" >&2; exit 1; }
+if grep -qx 'local_video_media_included=true' "$STAGE/metadata.txt"; then
+  test -s "$STAGE/video-media.tar.gz" || { echo "Local video media archive is missing or empty" >&2; exit 1; }
+  test -f "$STAGE/video-media.sha256" || { echo "Local video media checksum manifest is missing" >&2; exit 1; }
+  mkdir -p "$STAGE/restored-video-media"
+  tar -xzf "$STAGE/video-media.tar.gz" -C "$STAGE/restored-video-media"
+  (cd "$STAGE/restored-video-media" && sha256sum -c "$STAGE/video-media.sha256")
+  restored_video_files="$(find "$STAGE/restored-video-media" -type f | wc -l | tr -d ' ')"
+  expected_video_files="$(sed -n 's/^local_video_media_files=//p' "$STAGE/metadata.txt")"
+  [[ "$restored_video_files" == "$expected_video_files" ]] || { echo "Restored local video media file count does not match the backup manifest" >&2; exit 1; }
+elif [ -e "$STAGE/video-media.tar.gz" ] || [ -e "$STAGE/video-media.sha256" ]; then
+  echo "Local video media files exist but metadata says they were not included" >&2
+  exit 1
+fi
 
 # Restore into a network-isolated disposable database. No public port is bound.
 docker run -d --name "$CONTAINER" --network none -e "POSTGRES_PASSWORD=$PASS" "$RESTORE_IMAGE" >/dev/null
@@ -72,4 +89,5 @@ fi
 echo "DATA CENTRE SERVICE DATABASE RESTORE DRILL PASSED"
 echo "Data Centre infrastructure, configured media lifecycle and Federation databases restored in an isolated, network-disabled container."
 echo "Backend product PostgreSQL is restored separately by the Backend repository's self-hosted restore drill."
-echo "B2/R2 media object bytes and external identity-evidence documents still require provider-backed backup and restore drills."
+echo "Local creator-video media was extracted into an isolated temporary directory and verified against per-file SHA-256 and file-count metadata."
+echo "B2/R2 provider object bytes and external identity-evidence documents still require separate provider-backed backup and restore drills."
