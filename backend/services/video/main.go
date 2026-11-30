@@ -486,6 +486,8 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 			switch strings.ToLower(filepath.Ext(hdr.Filename)) {
 			case ".mp4": contentType = "video/mp4"
 			case ".webm": contentType = "video/webm"
+			case ".mov": contentType = "video/quicktime"
+			case ".mkv": contentType = "video/x-matroska"
 			}
 		}
 		if hdr.Size > 5<<30 {
@@ -494,10 +496,10 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "durable video uploads are limited to 5 GiB", http.StatusRequestEntityTooLarge)
 			return
 		}
-		if contentType != "video/mp4" && contentType != "video/webm" {
+		if contentType != "video/mp4" && contentType != "video/webm" && contentType != "video/quicktime" && contentType != "video/x-matroska" {
 			s.failVideoUpload(r.Context(), reservationID, videoID, "unsupported durable video content type")
 			reservationFinalized = true
-			http.Error(w, "durable video uploads support MP4 and WebM", http.StatusUnsupportedMediaType)
+			http.Error(w, "durable video uploads support MP4, WebM, MOV and MKV", http.StatusUnsupportedMediaType)
 			return
 		}
 		mediaNamespace, mediaContentType = videoMediaNamespace(visibility), contentType
