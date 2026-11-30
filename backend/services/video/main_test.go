@@ -189,6 +189,25 @@ func TestUploadLimitEnvironment(t *testing.T) {
 }
 
 
+func TestPublicChannelRouteValidatesMethodAndUUID(t *testing.T) {
+	s := &server{}
+	for _, tc := range []struct {
+		method string
+		path string
+		want int
+	}{
+		{http.MethodGet, "/v1/channels/not-a-uuid", http.StatusBadRequest},
+		{http.MethodPost, "/v1/channels/00000000-0000-4000-8000-000000000001", http.StatusMethodNotAllowed},
+	} {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(tc.method, tc.path, nil)
+		s.routes().ServeHTTP(recorder, request)
+		if recorder.Code != tc.want {
+			t.Fatalf("%s %s returned %d, want %d", tc.method, tc.path, recorder.Code, tc.want)
+		}
+	}
+}
+
 func TestCanSubscribeToVideoChannel(t *testing.T) {
 	if !canSubscribeToVideoChannel("creator-owner", "viewer-account") {
 		t.Fatal("distinct viewer was rejected")
