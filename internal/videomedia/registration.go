@@ -74,6 +74,40 @@ func (c *RegistrationClient) Register(ctx context.Context, asset RegistrationAss
 	return nil
 }
 
+
+func (c *RegistrationClient) PublishAssets(ctx context.Context, owner string, keys []string, userToken string) error {
+	userToken = strings.TrimSpace(userToken)
+	if len(userToken) < 8 || len(userToken) > 4096 || strings.ContainsAny(userToken, "\\r\\n") {
+		return errors.New("a valid authenticated creator session is required for media publication")
+	}
+	if len(keys) == 0 || len(keys) > 10000 {
+		return errors.New("video media publication asset count is outside the supported range")
+	}
+	body, err := json.Marshal(map[string]any{"owner_id":owner,"keys":keys})
+	if err != nil { return err }
+	target := *c.endpoint
+	target.Path = "/internal/video/media-assets/publish"
+	req, err := http.NewRequestWithContext(ctx,http.MethodPost,target.String(),bytes.NewReader(body))
+	if err != nil { return err }
+	req.Header.Set("Content-Type","application/json")
+	req.Header.Set("Accept","application/json")
+	req.Header.Set("Authorization","Bearer "+userToken)
+	resp, err := c.http.Do(req)
+	if err != nil { return fmt.Errorf("Backend authenticated video publication: %w",err) }
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("Backend authenticated video publication returned HTTP %d",resp.StatusCode)
+	}
+	var result struct { OK bool `json:"ok"`; Status string `json:"status"`; Assets int `json:"assets"` }
+	if err := json.NewDecoder(io.LimitReader(resp.Body,16<<10)).Decode(&result); err != nil {
+		return errors.New("Backend authenticated video publication returned invalid JSON")
+	}
+	if !result.OK || result.Status != "public" || result.Assets != len(keys) {
+		return errors.New("Backend did not confirm the complete video rendition publication")
+	}
+	return nil
+}
+
 func (c *RegistrationClient) Revoke(ctx context.Context, owner, key string) error {
 	return c.RevokeAssets(ctx, owner, []string{key})
 }
