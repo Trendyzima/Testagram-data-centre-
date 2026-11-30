@@ -47,6 +47,7 @@ func main() {
 	}
 	defer db.Close()
 	root := env("VIDEO_MEDIA_ROOT", "/media")
+	cleanupStaleTempSources()
 	var mediaClient *videomedia.Client
 	if enabled, parseErr := strconv.ParseBool(env("VIDEO_DURABLE_MEDIA_ENABLED", "false")); parseErr != nil { log.Fatal("VIDEO_DURABLE_MEDIA_ENABLED must be true or false") } else if enabled {
 		mediaClient, err = videomedia.New(mustEnv("VIDEO_MEDIA_API_URL"), mustEnv("VIDEO_MEDIA_INTERNAL_TOKEN"), nil)
@@ -111,10 +112,7 @@ func runOneWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *
 		if media == nil {
 			workErr = fmt.Errorf("durable source %s requires VIDEO_DURABLE_MEDIA_ENABLED", j.VideoID)
 		} else {
-			tmpDir := filepath.Join(root, "tmp")
-			if err := os.MkdirAll(tmpDir, 0700); err != nil {
-				workErr = err
-			} else if tmp, err := os.CreateTemp(tmpDir, "video-original-*"); err != nil {
+			if tmp, err := os.CreateTemp("", "testagram-video-original-*"); err != nil {
 				workErr = err
 			} else {
 				tmpPath := tmp.Name()
@@ -313,4 +311,12 @@ func mustEnv(k string) string {
 		log.Fatalf("%s is required", k)
 	}
 	return v
+}
+
+func cleanupStaleTempSources() {
+	paths, err := filepath.Glob(filepath.Join(os.TempDir(), "testagram-video-original-*"))
+	if err != nil { log.Printf("list stale video source files: %v", err); return }
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil { log.Printf("remove stale video source %s: %v", filepath.Base(path), err) }
+	}
 }
