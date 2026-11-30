@@ -18,6 +18,12 @@ func TestNewRejectsInvalidCredentialsAndPublicHTTP(t *testing.T) {
 }
 func TestValidObjectRejectsPathTraversalAndWrongNamespace(t *testing.T){
 	owner:="123e4567-e89b-12d3-a456-426614174000"
+	key := "users/"+owner+"/0123456789abcdef0123456789abcdef"
+	for _, contentType := range []string{"application/vnd.apple.mpegurl", "video/mp2t"} {
+		if err := validObject(owner, "media-private", key, contentType, 1024); err != nil {
+			t.Fatalf("valid HLS object type %q rejected: %v", contentType, err)
+		}
+	}
 	for _,key:=range []string{"../secret","users/"+owner+"/../../secret","users/"+owner+"/not-a-uuid"}{
 		if err:=validObject(owner,"media-private",key,"video/mp4",1024);err==nil{t.Fatalf("accepted invalid key %q",key)}
 	}
