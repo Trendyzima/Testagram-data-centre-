@@ -100,26 +100,36 @@ func runOneWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *
 	}
 
 	sourcePath := filepath.Join(root, j.Source)
-	if strings.HasPrefix(j.Source, "users/") {
-		if media == nil { return fmt.Errorf("durable source %s requires VIDEO_DURABLE_MEDIA_ENABLED", j.VideoID) }
-		tmpDir := filepath.Join(root, "tmp")
-		if err := os.MkdirAll(tmpDir, 0700); err != nil { return err }
-		tmp, err := os.CreateTemp(tmpDir, "video-original-*")
-		if err != nil { return err }
-		tmpPath := tmp.Name()
-		n, digest, downloadErr := media.Download(ctx, j.OwnerID, j.OwnerID, j.Namespace, j.Source, tmp)
-		closeErr := tmp.Close()
-		if downloadErr != nil { _ = os.Remove(tmpPath); return fmt.Errorf("download durable video original: %w", downloadErr) }
-		if closeErr != nil { _ = os.Remove(tmpPath); return closeErr }
-		if n != j.SourceSize || digest != j.SourceSHA { _ = os.Remove(tmpPath); return fmt.Errorf("durable original checksum/size mismatch: got %d/%s want %d/%s", n, digest, j.SourceSize, j.SourceSHA) }
-		defer os.Remove(tmpPath)
-		sourcePath = tmpPath
-	}
 	var workErr error
-	switch j.Kind {
-	case "poster": workErr = poster(root, j.VideoID, sourcePath)
-	case "transcode": workErr = transcode(root, j.VideoID, sourcePath)
-	default: workErr = fmt.Errorf("unknown job %s", j.Kind)
+	if strings.HasPrefix(j.Source, "users/") {
+		if media == nil {
+			workErr = fmt.Errorf("durable source %s requires VIDEO_DURABLE_MEDIA_ENABLED", j.VideoID)
+		} else {
+			tmpDir := filepath.Join(root, "tmp")
+			if err := os.MkdirAll(tmpDir, 0700); err != nil {
+				workErr = err
+			} else if tmp, err := os.CreateTemp(tmpDir, "video-original-*"); err != nil {
+				workErr = err
+			} else {
+				tmpPath := tmp.Name()
+				n, digest, downloadErr := media.Download(ctx, j.OwnerID, j.OwnerID, j.Namespace, j.Source, tmp)
+				closeErr := tmp.Close()
+				if downloadErr != nil { workErr = fmt.Errorf("download durable video original: %w", downloadErr) } else if closeErr != nil { workErr = closeErr } else if n != j.SourceSize || digest != j.SourceSHA {
+					workErr = fmt.Errorf("durable original checksum/size mismatch: got %d/%s want %d/%s", n, digest, j.SourceSize, j.SourceSHA)
+				} else {
+					sourcePath = tmpPath
+					defer os.Remove(tmpPath)
+				}
+				if workErr != nil { _ = os.Remove(tmpPath) }
+			}
+		}
+	}
+	if workErr == nil {
+		switch j.Kind {
+		case "poster": workErr = poster(root, j.VideoID, sourcePath)
+		case "transcode": workErr = transcode(root, j.VideoID, sourcePath)
+		default: workErr = fmt.Errorf("unknown job %s", j.Kind)
+		}
 	}
 	if workErr != nil {
 		_, _ = db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$2,lease_until=null,updated_at=now() where id=$1`, j.ID, workErr.Error())
@@ -203,7 +213,7 @@ func runOneMediaCleanupWithMedia(ctx context.Context, db *pgxpool.Pool, root str
 			available_at=now()+interval '30 seconds',lease_until=null,last_error=left($2,2000),updated_at=now()
 			where video_id=$1`, videoID, removeErr.Error())
 		if updateErr != nil {
-			return true, fmt.Errorf("remove video %s media: %v; persist retry state: %w", videoID, err, updateErr)
+			return true, fmt.Errorf("remove video %s media: %v; persist retry state: %w", videoID, removeErr, updateErr)
 		}
 		return true, fmt.Errorf("remove video %s media (attempt %d): %w", videoID, attempts, removeErr)
 	}
