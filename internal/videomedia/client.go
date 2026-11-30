@@ -164,7 +164,7 @@ func (c *Client) WaitProtected(ctx context.Context, owner, namespace, key string
 		if state.SHA256 != digest { return errors.New("existing generated media object SHA-256 does not match expected content") }
 		if state.Status == "replication_failed" {
 			var result struct { Status string `json:"status"`; SHA256 string `json:"sha256"` }
-			if err := c.post(ctx, "/verify", verifyRequest{uploadRequest: uploadRequest{OwnerID: owner, Namespace: namespace, Key: key, SizeBytes: size}, SHA256: digest}, &result); err != nil { return fmt.Errorf("requeue generated media replication: %w", err) }
+			if err := c.post(ctx, "/verify", verifyRequest{uploadRequest: uploadRequest{OwnerID: owner, Namespace: namespace, Key: key, ContentType: state.ContentType, SizeBytes: size}, SHA256: digest}, &result); err != nil { return fmt.Errorf("requeue generated media replication: %w", err) }
 			if result.SHA256 != digest || result.Status != "replication_pending" && result.Status != "protected" { return errors.New("media service returned an invalid generated media retry result") }
 			continue
 		}
