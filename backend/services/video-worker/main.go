@@ -37,6 +37,7 @@ func main() {
 			var err error
 			mediaClient, err = videomedia.New(mustEnv("VIDEO_MEDIA_API_URL"), mustEnv("VIDEO_MEDIA_INTERNAL_TOKEN"), nil)
 			if err != nil { log.Fatal(err) }
+			if _, err = videomedia.NewRegistration(mustEnv("VIDEO_MEDIA_REGISTRATION_URL"), mustEnv("VIDEO_MEDIA_REGISTRATION_TOKEN"), nil); err != nil { log.Fatal(err) }
 		}
 		if err := healthcheckWithMedia(context.Background(), os.Getenv("DATABASE_URL"), env("VIDEO_MEDIA_ROOT", "/media"), mediaClient); err != nil {
 			log.Printf("video worker readiness: %v", err)
@@ -53,8 +54,11 @@ func main() {
 	root := env("VIDEO_MEDIA_ROOT", "/media")
 	cleanupStaleTempSources()
 	var mediaClient *videomedia.Client
+	var registrationClient *videomedia.RegistrationClient
 	if enabled, parseErr := strconv.ParseBool(env("VIDEO_DURABLE_MEDIA_ENABLED", "false")); parseErr != nil { log.Fatal("VIDEO_DURABLE_MEDIA_ENABLED must be true or false") } else if enabled {
 		mediaClient, err = videomedia.New(mustEnv("VIDEO_MEDIA_API_URL"), mustEnv("VIDEO_MEDIA_INTERNAL_TOKEN"), nil)
+		if err != nil { log.Fatal(err) }
+		registrationClient, err = videomedia.NewRegistration(mustEnv("VIDEO_MEDIA_REGISTRATION_URL"), mustEnv("VIDEO_MEDIA_REGISTRATION_TOKEN"), nil)
 		if err != nil { log.Fatal(err) }
 	}
 	lastOrphanReconcile := time.Time{}
@@ -63,7 +67,7 @@ func main() {
 			if err := reconcileOrphanedDurableAssets(context.Background(), db); err != nil { log.Printf("video durable orphan reconciliation: %v", err) }
 			lastOrphanReconcile = time.Now()
 		}
-		worked, cleanupErr := runOneMediaCleanupWithMedia(context.Background(), db, root, mediaClient)
+		worked, cleanupErr := runOneMediaCleanupWithServices(context.Background(), db, root, mediaClient, registrationClient)
 		if cleanupErr != nil {
 			log.Printf("video media cleanup: %v", cleanupErr)
 			time.Sleep(3 * time.Second)
@@ -72,7 +76,7 @@ func main() {
 		if worked {
 			continue
 		}
-		if err := runOneWithMedia(context.Background(), db, root, mediaClient); err != nil {
+		if err := runOneWithServices(context.Background(), db, root, mediaClient, registrationClient); err != nil {
 			log.Printf("video job: %v", err)
 			time.Sleep(3 * time.Second)
 		} else {
@@ -84,6 +88,10 @@ func main() {
 func runOne(ctx context.Context, db *pgxpool.Pool, root string) error { return runOneWithMedia(ctx, db, root, nil) }
 
 func runOneWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *videomedia.Client) error {
+	return runOneWithServices(ctx, db, root, media, nil)
+}
+
+func runOneWithServices(ctx context.Context, db *pgxpool.Pool, root string, media *videomedia.Client, registration *videomedia.RegistrationClient) error {
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return err
@@ -150,7 +158,7 @@ func runOneWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *
 		}
 	}
 	if workErr == nil && media != nil {
-		workErr = persistGeneratedAssets(ctx, db, media, root, j.VideoID, j.OwnerID, j.Namespace, j.Kind)
+		workErr = persistGeneratedAssets(ctx, db, media, registration, root, j.VideoID, j.OwnerID, j.Namespace, j.Kind)
 	}
 	if workErr != nil {
 		_, _ = db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$2,lease_until=null,updated_at=now() where id=$1`, j.ID, workErr.Error())
@@ -179,6 +187,10 @@ func runOneWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *
 func runOneMediaCleanup(ctx context.Context, db *pgxpool.Pool, root string) (bool, error) { return runOneMediaCleanupWithMedia(ctx, db, root, nil) }
 
 func runOneMediaCleanupWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *videomedia.Client) (bool, error) {
+	return runOneMediaCleanupWithServices(ctx, db, root, media, nil)
+}
+
+func runOneMediaCleanupWithServices(ctx context.Context, db *pgxpool.Pool, root string, media *videomedia.Client, registration *videomedia.RegistrationClient) (bool, error) {
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -232,7 +244,13 @@ func runOneMediaCleanupWithMedia(ctx context.Context, db *pgxpool.Pool, root str
 			assets := make([]asset, 0)
 			for rows.Next() { var a asset; if scanErr := rows.Scan(&a.owner,&a.namespace,&a.key); scanErr != nil { removeErr = scanErr; break }; assets = append(assets,a) }
 			if rows.Err() != nil && removeErr == nil { removeErr = rows.Err() }; rows.Close()
-			for _, a := range assets { if removeErr != nil { break }; if err := media.DeleteAndWait(ctx,a.owner,a.owner,a.namespace,a.key); err != nil { removeErr = fmt.Errorf("delete durable asset %s: %w",a.key,err) } }
+			for _, a := range assets {
+				if removeErr != nil { break }
+				if err := media.DeleteAndWait(ctx,a.owner,a.owner,a.namespace,a.key); err != nil { removeErr = fmt.Errorf("delete durable asset %s: %w",a.key,err); break }
+				if registration != nil {
+					if err := registration.Revoke(ctx,a.owner,a.key); err != nil { removeErr = fmt.Errorf("revoke CDN asset %s: %w",a.key,err); break }
+				}
+			}
 			if removeErr == nil { _, removeErr = db.Exec(ctx,"delete from testagram_video.video_media_assets where video_id=$1",videoID) }
 		}
 	}
@@ -432,8 +450,9 @@ func validateGeneratedOutput(output, kind string) error {
 	return nil
 }
 
-func persistGeneratedAssets(ctx context.Context, db *pgxpool.Pool, media *videomedia.Client, root, videoID, owner, namespace, kind string) error {
+func persistGeneratedAssets(ctx context.Context, db *pgxpool.Pool, media *videomedia.Client, registration *videomedia.RegistrationClient, root, videoID, owner, namespace, kind string) error {
 	if media == nil { return nil }
+	if registration == nil { return errors.New("canonical Backend media registration is required for durable video assets") }
 	var output string
 	if kind == "poster" { output = filepath.Join(root, "videos", "posters", videoID) } else if kind == "transcode" { output = filepath.Join(root, "videos", "hls", videoID) } else { return fmt.Errorf("unknown generated asset kind %q", kind) }
 	if err := validateGeneratedOutput(output, kind); err != nil { return err }
@@ -470,6 +489,8 @@ func persistGeneratedAssets(ctx context.Context, db *pgxpool.Pool, media *videom
 		_, err = db.Exec(ctx, `insert into testagram_video.video_media_assets(video_id,owner_id,namespace,role,object_key,content_type,size_bytes,sha256)
 			values($1,$2,$3,$4,$5,$6,$7,$8) on conflict(video_id,role,object_key) do nothing`, videoID, owner, namespace, role, key, contentType, info.Size(), digest)
 		if err != nil { return fmt.Errorf("record protected generated asset %s: %w", role, err) }
+		visibility := "public"; if namespace == "media-private" { visibility = "private" }
+		if err := registration.Register(ctx, videomedia.RegistrationAsset{OwnerID:owner,Key:key,Namespace:namespace,Visibility:visibility,ContentType:contentType,SizeBytes:info.Size(),SHA256:digest}); err != nil { return fmt.Errorf("register generated asset %s with Backend CDN: %w", role, err) }
 		if kind == "poster" {
 			if _, err := db.Exec(ctx, "update testagram_video.videos set poster_object_key=$2,updated_at=now() where id=$1", videoID, key); err != nil { return err }
 		}
