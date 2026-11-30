@@ -417,10 +417,10 @@ func persistGeneratedAssets(ctx context.Context, db *pgxpool.Pool, media *videom
 		key := fmt.Sprintf("users/%s/%x", owner, keyHash[:16])
 		state, statusErr := media.Status(ctx, owner, namespace, key)
 		if statusErr == nil && state.Status != "deleted" && state.Status != "delete_pending" {
-			if state.SizeBytes != info.Size() || state.SHA256 != digest { return fmt.Errorf("generated asset key collision or content changed for %s", role) }
-			if state.Status != "protected" {
-				if err := media.WaitProtected(ctx, owner, namespace, key, info.Size(), digest); err != nil { return err }
-			}
+			if state.SizeBytes != info.Size() { return fmt.Errorf("generated asset size collision for %s", role) }
+			if state.Status == "protected" {
+				if state.SHA256 != digest { return fmt.Errorf("protected generated asset content changed for %s", role) }
+			} else if err := media.WaitProtected(ctx, owner, namespace, key, info.Size(), digest); err != nil { return err }
 		} else {
 			if statusErr != nil && !strings.Contains(statusErr.Error(), "HTTP 404") { return statusErr }
 			f, err = os.Open(path); if err != nil { return err }
