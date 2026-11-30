@@ -98,7 +98,7 @@ func runOneWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *
     order by created_at for update skip locked limit 1
   )
   update testagram_video.video_jobs q
-  set status='running',attempts=q.attempts+1,lease_until=now()+interval '15 minutes',updated_at=now()
+  set status='running',attempts=q.attempts+1,lease_until=now()+interval '3 hours',updated_at=now()
   from picked where q.id=picked.id
   returning q.id,q.video_id,q.kind,(select original_object_key from testagram_video.videos v where v.id=q.video_id),(select owner_id::text from testagram_video.videos v where v.id=q.video_id),(select case when visibility='private' then 'media-private' else 'media-public' end from testagram_video.videos v where v.id=q.video_id),(select coalesce(original_sha256,'') from testagram_video.videos v where v.id=q.video_id),(select original_size_bytes from testagram_video.videos v where v.id=q.video_id)`).Scan(&j.ID, &j.VideoID, &j.Kind, &j.Source, &j.OwnerID, &j.Namespace, &j.SourceSHA, &j.SourceSize)
 	if err == pgx.ErrNoRows {
