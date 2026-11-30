@@ -218,6 +218,7 @@ func runOneMediaCleanupWithServices(ctx context.Context, db *pgxpool.Pool, root 
 
 	var videoID string
 	var attempts int
+	var cleanupLeaseToken string
 	err = tx.QueryRow(ctx, `with picked as (
 		select q.video_id from testagram_video.video_media_cleanup_jobs q
 		where ((q.status='pending' and q.available_at<=now())
@@ -229,9 +230,9 @@ func runOneMediaCleanupWithServices(ctx context.Context, db *pgxpool.Pool, root 
 		order by q.created_at for update of q skip locked limit 1
 	)
 	update testagram_video.video_media_cleanup_jobs q
-	set status='running',attempts=q.attempts+1,lease_until=now()+interval '20 minutes',updated_at=now()
+	set status='running',attempts=q.attempts+1,lease_token=gen_random_uuid(),lease_until=now()+interval '20 minutes',updated_at=now()
 	from picked where q.video_id=picked.video_id
-	returning q.video_id::text,q.attempts`).Scan(&videoID, &attempts)
+	returning q.video_id::text,q.attempts,q.lease_token::text`).Scan(&videoID, &attempts, &cleanupLeaseToken)
 	if err == pgx.ErrNoRows {
 		return false, nil
 	}
@@ -255,7 +256,7 @@ func runOneMediaCleanupWithServices(ctx context.Context, db *pgxpool.Pool, root 
 			return true, err
 		} else if durableCount > 0 {
 			_ = videomedia.Remove(root, videoID)
-			_, updateErr := db.Exec(ctx, "update testagram_video.video_media_cleanup_jobs set status='pending',attempts=greatest(attempts-1,0),available_at=now()+interval '1 minute',lease_until=null,last_error='durable media client is disabled; cleanup deferred',updated_at=now() where video_id=$1", videoID)
+			_, updateErr := db.Exec(ctx, "update testagram_video.video_media_cleanup_jobs set status='pending',attempts=greatest(attempts-1,0),available_at=now()+interval '1 minute',lease_token=null,lease_until=null,last_error='durable media client is disabled; cleanup deferred',updated_at=now() where video_id=$1 and lease_token=$2", videoID, cleanupLeaseToken)
 			if updateErr != nil { return true, updateErr }
 			return true, nil
 		}
@@ -289,15 +290,15 @@ func runOneMediaCleanupWithServices(ctx context.Context, db *pgxpool.Pool, root 
 	if removeErr != nil {
 		_, updateErr := db.Exec(ctx, `update testagram_video.video_media_cleanup_jobs
 			set status=case when attempts>=5 then 'failed' else 'pending' end,
-			available_at=now()+interval '30 seconds',lease_until=null,last_error=left($2,2000),updated_at=now()
-			where video_id=$1`, videoID, removeErr.Error())
+			available_at=now()+interval '30 seconds',lease_token=null,lease_until=null,last_error=left($3,2000),updated_at=now()
+			where video_id=$1 and lease_token=$2`, videoID, cleanupLeaseToken, removeErr.Error())
 		if updateErr != nil {
 			return true, fmt.Errorf("remove video %s media: %v; persist retry state: %w", videoID, removeErr, updateErr)
 		}
 		return true, fmt.Errorf("remove video %s media (attempt %d): %w", videoID, attempts, removeErr)
 	}
 	if _, err := db.Exec(ctx, `update testagram_video.video_media_cleanup_jobs
-		set status='done',lease_until=null,last_error=null,updated_at=now() where video_id=$1`, videoID); err != nil {
+		set status='done',lease_token=null,lease_until=null,last_error=null,updated_at=now() where video_id=$1 and lease_token=$2`, videoID, cleanupLeaseToken); err != nil {
 		return true, fmt.Errorf("mark video %s media cleanup complete: %w", videoID, err)
 	}
 	return true, nil
