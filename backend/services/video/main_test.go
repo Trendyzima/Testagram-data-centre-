@@ -371,3 +371,17 @@ func TestVideoMediaNamespacePreservesVisibilityBoundary(t *testing.T) {
 		if got := videoMediaNamespace(visibility); got != "media-public" { t.Fatalf("%s namespace = %q", visibility, got) }
 	}
 }
+
+func TestDurableVideoSizeAllowedMatchesMediaProviderSinglePutLimit(t *testing.T) {
+	if !durableVideoSizeAllowed(1) {
+		t.Fatal("one-byte durable video should be accepted")
+	}
+	if !durableVideoSizeAllowed(5 << 30) {
+		t.Fatal("provider maximum of 5 GiB should be accepted")
+	}
+	for _, size := range []int64{0, (5 << 30) + 1, 20 << 30} {
+		if durableVideoSizeAllowed(size) {
+			t.Fatalf("durable upload size %d should be rejected until multipart upload is implemented", size)
+		}
+	}
+}
