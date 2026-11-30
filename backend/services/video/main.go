@@ -995,6 +995,12 @@ func (s *server) hls(w http.ResponseWriter, r *http.Request, id, file string) {
 		}
 		path = tmpPath
 	}
+	if !strings.HasSuffix(file, ".m3u8") {
+		if strings.HasSuffix(file, ".ts") { w.Header().Set("Content-Type", "video/mp2t") }
+		w.Header().Set("Cache-Control", "private, max-age=300")
+		http.ServeFile(w, r, path)
+		return
+	}
 	data, err := os.ReadFile(path)
 	if err != nil { http.NotFound(w, r); return }
 	if strings.HasSuffix(file, ".m3u8") {
