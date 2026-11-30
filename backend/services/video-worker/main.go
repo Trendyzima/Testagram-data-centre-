@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/Trendyzima/Testagram-data-centre-/internal/videomedia"
@@ -145,6 +148,9 @@ func runOneWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *
 		default: workErr = fmt.Errorf("unknown job %s", j.Kind)
 		}
 	}
+	if workErr == nil && media != nil {
+		workErr = persistGeneratedAssets(ctx, db, media, root, j.VideoID, j.OwnerID, j.Namespace, j.Kind)
+	}
 	if workErr != nil {
 		_, _ = db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$2,lease_until=null,updated_at=now() where id=$1`, j.ID, workErr.Error())
 		_, _ = db.Exec(ctx, `update testagram_video.videos set status=case when exists (select 1 from testagram_video.video_jobs where video_id=$1 and attempts>=3 and status='failed') then 'failed' else 'queued' end,processing_error=$2,updated_at=now() where id=$1`, j.VideoID, workErr.Error())
@@ -153,10 +159,8 @@ func runOneWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *
 	if _, err = db.Exec(ctx, `update testagram_video.video_jobs set status='done',lease_until=null,updated_at=now() where id=$1`, j.ID); err != nil {
 		return err
 	}
-	if j.Kind == "poster" {
-		if _, err = db.Exec(ctx, `update testagram_video.videos set poster_object_key=$2,updated_at=now() where id=$1`, j.VideoID, filepath.Join("videos", "posters", j.VideoID, "poster.jpg")); err != nil {
-			return err
-		}
+	if j.Kind == "poster" && media == nil {
+		if _, err = db.Exec(ctx, `update testagram_video.videos set poster_object_key=$2,updated_at=now() where id=$1`, j.VideoID, filepath.Join("videos", "posters", j.VideoID, "poster.jpg")); err != nil { return err }
 	}
 	if j.Kind == "transcode" {
 		if _, err = db.Exec(ctx, `update testagram_video.videos set status='processing',processing_error=null,updated_at=now() where id=$1`, j.VideoID); err != nil {
@@ -376,13 +380,60 @@ func startVideoJobHeartbeat(parent context.Context, db *pgxpool.Pool, jobID stri
 }
 
 func durableGeneratedAssetGate(durableMediaEnabled bool, kind string) error {
-	if !durableMediaEnabled {
+	if !durableMediaEnabled { return nil }
+	if kind != "poster" && kind != "transcode" { return fmt.Errorf("unknown video job %s", kind) }
+	return nil
+}
+
+func generatedAssetContentType(path string) (string, error) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".jpg", ".jpeg": return "image/jpeg", nil
+	case ".m3u8": return "application/vnd.apple.mpegurl", nil
+	case ".ts": return "video/mp2t", nil
+	default: return "", fmt.Errorf("unsupported generated video asset extension %q", filepath.Ext(path))
+	}
+}
+
+func persistGeneratedAssets(ctx context.Context, db *pgxpool.Pool, media *videomedia.Client, root, videoID, owner, namespace, kind string) error {
+	if media == nil { return nil }
+	var output string
+	if kind == "poster" { output = filepath.Join(root, "videos", "posters", videoID) } else if kind == "transcode" { output = filepath.Join(root, "videos", "hls", videoID) } else { return fmt.Errorf("unknown generated asset kind %q", kind) }
+	return filepath.WalkDir(output, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil { return walkErr }
+		if entry.IsDir() { return nil }
+		if !entry.Type().IsRegular() { return fmt.Errorf("generated asset is not a regular file: %s", path) }
+		contentType, err := generatedAssetContentType(path); if err != nil { return err }
+		f, err := os.Open(path); if err != nil { return err }
+		h := sha256.New()
+		info, statErr := f.Stat()
+		if statErr != nil { f.Close(); return statErr }
+		if _, err = io.Copy(h, f); err != nil { f.Close(); return err }
+		if err = f.Close(); err != nil { return err }
+		digest := hex.EncodeToString(h.Sum(nil))
+		rel, err := filepath.Rel(output, path); if err != nil { return err }
+		role := "hls:" + filepath.ToSlash(rel)
+		if kind == "poster" { role = "poster" }
+		keyHash := sha256.Sum256([]byte(videoID + "\x00" + role))
+		key := fmt.Sprintf("users/%s/%x", owner, keyHash[:16])
+		state, statusErr := media.Status(ctx, owner, namespace, key)
+		if statusErr == nil && state.Status != "deleted" && state.Status != "delete_pending" {
+			if state.SizeBytes != info.Size() || state.SHA256 != digest { return fmt.Errorf("generated asset key collision or content changed for %s", role) }
+			if state.Status != "protected" {
+				if err := media.WaitProtected(ctx, owner, namespace, key, info.Size(), digest); err != nil { return err }
+			}
+		} else {
+			if statusErr != nil && !strings.Contains(statusErr.Error(), "HTTP 404") { return statusErr }
+			f, err = os.Open(path); if err != nil { return err }
+			_, uploadErr := media.Upload(ctx, owner, namespace, key, contentType, f, info.Size())
+			closeErr := f.Close()
+			if uploadErr != nil { return uploadErr }; if closeErr != nil { return closeErr }
+		}
+		_, err = db.Exec(ctx, `insert into testagram_video.video_media_assets(video_id,owner_id,namespace,role,object_key,content_type,size_bytes,sha256)
+			values($1,$2,$3,$4,$5,$6,$7,$8) on conflict(video_id,role,object_key) do nothing`, videoID, owner, namespace, role, key, contentType, info.Size(), digest)
+		if err != nil { return fmt.Errorf("record protected generated asset %s: %w", role, err) }
+		if kind == "poster" {
+			if _, err := db.Exec(ctx, "update testagram_video.videos set poster_object_key=$2,updated_at=now() where id=$1", videoID, key); err != nil { return err }
+		}
 		return nil
-	}
-	switch kind {
-	case "poster", "transcode":
-		return fmt.Errorf("durable %s upload is not implemented; refusing to complete generated-asset job", kind)
-	default:
-		return fmt.Errorf("unknown video job %s", kind)
-	}
+	})
 }
