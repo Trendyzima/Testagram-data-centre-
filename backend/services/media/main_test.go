@@ -650,3 +650,9 @@ func TestValidateB2ApplicationKeyIDRejectsAccountIDAndMalformedValues(t *testing
 		}
 	}
 }
+
+func TestAllowedMediaTypeIncludesVideoContainers(t *testing.T) {
+	for _, contentType := range []string{"video/mp4", "video/webm", "video/quicktime", "video/x-matroska"} {
+		if !allowedMediaType(contentType) { t.Errorf("supported video content type rejected: %s", contentType) }
+	}
+}
