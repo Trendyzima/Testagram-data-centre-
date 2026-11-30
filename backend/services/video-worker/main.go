@@ -171,9 +171,9 @@ func runOneWithServices(ctx context.Context, db *pgxpool.Pool, root string, medi
 		tag, updateErr := db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$3,lease_token=null,lease_until=null,updated_at=now() where id=$1 and lease_token=$2 and status='running'`, j.ID, j.LeaseToken, workErr.Error())
 		if updateErr != nil { return errors.Join(workErr, updateErr) }
 		if tag.RowsAffected() != 1 { return fmt.Errorf("video job %s lease was lost before failure could be recorded: %w", j.ID, workErr) }
-		_, _ = db.Exec(ctx, `update testagram_video.videos set status=case when exists (select 1 from testagram_video.video_jobs where video_id=$1 and attempts>=3 and status='failed') then 'failed' else 'queued' end,processing_error=$2,updated_at=now() where id=$1`, j.VideoID, workErr.Error())
+		_, _ = db.Exec(ctx, `update testagram_video.videos set status=case when exists (select 1 from testagram_video.video_jobs where video_id=$1 and attempts>=3 and status='failed') then 'failed' else 'queued' end,processing_error=$2,updated_at=now() where id=$1 and not exists (select 1 from testagram_video.video_jobs where video_id=$1 and status='running' and lease_until>now())`, j.VideoID, workErr.Error())
 		var terminal bool
-		if err := db.QueryRow(ctx, "select attempts>=3 from testagram_video.video_jobs where id=$1", j.ID).Scan(&terminal); err == nil && terminal {
+		if err := db.QueryRow(ctx, "select status='failed' and attempts>=3 from testagram_video.video_jobs where id=$1", j.ID).Scan(&terminal); err == nil && terminal {
 			if cleanupErr := queueVideoMediaCleanup(ctx, db, j.VideoID); cleanupErr != nil { return errors.Join(workErr, cleanupErr) }
 		}
 		return workErr
@@ -297,10 +297,10 @@ func runOneMediaCleanupWithServices(ctx context.Context, db *pgxpool.Pool, root 
 		}
 		return true, fmt.Errorf("remove video %s media (attempt %d): %w", videoID, attempts, removeErr)
 	}
-	if _, err := db.Exec(ctx, `update testagram_video.video_media_cleanup_jobs
-		set status='done',lease_token=null,lease_until=null,last_error=null,updated_at=now() where video_id=$1 and lease_token=$2`, videoID, cleanupLeaseToken); err != nil {
-		return true, fmt.Errorf("mark video %s media cleanup complete: %w", videoID, err)
-	}
+	tag, err := db.Exec(ctx, `update testagram_video.video_media_cleanup_jobs
+		set status='done',lease_token=null,lease_until=null,last_error=null,updated_at=now() where video_id=$1 and lease_token=$2 and status='running'`, videoID, cleanupLeaseToken)
+	if err != nil { return true, fmt.Errorf("mark video %s media cleanup complete: %w", videoID, err) }
+	if tag.RowsAffected() != 1 { return true, fmt.Errorf("video %s cleanup lease was lost before completion", videoID) }
 	return true, nil
 }
 
