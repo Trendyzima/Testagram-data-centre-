@@ -531,7 +531,7 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err = s.db.Exec(r.Context(), "insert into testagram_video.video_jobs(video_id,kind) values($1,'transcode'),($1,'poster')", videoID); err != nil {
 		if s.media != nil {
-			if cleanupErr := s.queueVideoMediaCleanup(r.Context(), videoID); cleanupErr != nil { log.Printf("queue durable video cleanup %s: %v", videoID, cleanupErr) }
+			if cleanupErr := s.queueVideoMediaCleanup(r.Context(), videoID); cleanupErr != nil { log.Printf("queue durable video cleanup %s: %v", videoID, cleanupErr); _ = s.media.Delete(r.Context(), user, user, mediaNamespace, objectKey) }
 		} else {
 			_ = os.Remove(filepath.Join(s.mediaDir, objectKey))
 			s.failVideoUpload(r.Context(), reservationID, videoID, "job creation failed")
@@ -1093,5 +1093,7 @@ func (s *server) recordDurableOrphan(ctx context.Context, reservationID, videoID
 
 func (s *server) queueVideoMediaCleanup(ctx context.Context, videoID string) error {
 	_, err := s.db.Exec(ctx, "insert into testagram_video.video_media_cleanup_jobs(video_id,status,attempts,available_at) values($1,'pending',0,now()) on conflict(video_id) do update set status='pending',attempts=0,available_at=now(),lease_until=null,last_error='video job enqueue failed',updated_at=now()",videoID)
+	if err != nil { return err }
+	_, err = s.db.Exec(ctx, "update testagram_video.videos set status='failed',processing_error='video processing queue failed',updated_at=now() where id=$1",videoID)
 	return err
 }
