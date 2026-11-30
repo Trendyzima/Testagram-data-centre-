@@ -889,7 +889,12 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request, id string) {
 		if !hasPoster || !hasMaster { http.Error(w,"durable video renditions are incomplete",http.StatusConflict); return }
 		keys := make([]string, 0, len(assets))
 		for _, a := range assets { keys = append(keys, a.key) }
-		if err := s.registration.PromoteAssets(r.Context(), owner, keys, "public"); err != nil {
+		authorization := strings.Fields(strings.TrimSpace(r.Header.Get("Authorization")))
+		if len(authorization) != 2 || !strings.EqualFold(authorization[0], "Bearer") {
+			http.Error(w, "authenticated creator session required", http.StatusUnauthorized)
+			return
+		}
+		if err := s.registration.PublishAssets(r.Context(), owner, keys, authorization[1]); err != nil {
 			log.Printf("video CDN publication %s: %v", id, err)
 			http.Error(w, "video CDN publication unavailable", http.StatusServiceUnavailable)
 			return
