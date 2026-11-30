@@ -394,10 +394,48 @@ func generatedAssetContentType(path string) (string, error) {
 	}
 }
 
+func validateGeneratedOutput(output, kind string) error {
+	if kind == "poster" {
+		info, err := os.Stat(filepath.Join(output, "poster.jpg"))
+		if err != nil { return fmt.Errorf("poster output missing: %w", err) }
+		if !info.Mode().IsRegular() || info.Size() == 0 { return errors.New("poster output is empty or not a regular file") }
+		return nil
+	}
+	master := filepath.Join(output, "master.m3u8")
+	if info, err := os.Stat(master); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return errors.New("HLS master playlist is missing or empty")
+	}
+	entries, err := os.ReadDir(output); if err != nil { return err }
+	playlists := 0
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".m3u8") { continue }
+		playlists++
+		data, err := os.ReadFile(filepath.Join(output, entry.Name())); if err != nil { return err }
+		refs := 0
+		for _, raw := range strings.Split(string(data), "\n") {
+			line := strings.TrimSpace(raw)
+			if line == "" || strings.HasPrefix(line, "#") { continue }
+			if filepath.Base(line) != line || strings.ContainsAny(line, "\\\\?%") || strings.Contains(line, "..") {
+				return fmt.Errorf("unsafe HLS playlist reference %q", line)
+			}
+			asset := filepath.Join(output, line)
+			info, err := os.Stat(asset)
+			if err != nil || !info.Mode().IsRegular() || info.Size() == 0 { return fmt.Errorf("HLS playlist %s references missing asset %s", entry.Name(), line) }
+			if entry.Name() == "master.m3u8" && !strings.HasSuffix(line, ".m3u8") { return fmt.Errorf("HLS master references non-playlist asset %s", line) }
+			if entry.Name() != "master.m3u8" && !strings.HasSuffix(line, ".ts") { return fmt.Errorf("HLS media playlist references unsupported segment %s", line) }
+			refs++
+		}
+		if refs == 0 { return fmt.Errorf("HLS playlist %s contains no media references", entry.Name()) }
+	}
+	if playlists < 2 { return errors.New("HLS output must contain a master and at least one rendition playlist") }
+	return nil
+}
+
 func persistGeneratedAssets(ctx context.Context, db *pgxpool.Pool, media *videomedia.Client, root, videoID, owner, namespace, kind string) error {
 	if media == nil { return nil }
 	var output string
 	if kind == "poster" { output = filepath.Join(root, "videos", "posters", videoID) } else if kind == "transcode" { output = filepath.Join(root, "videos", "hls", videoID) } else { return fmt.Errorf("unknown generated asset kind %q", kind) }
+	if err := validateGeneratedOutput(output, kind); err != nil { return err }
 	return filepath.WalkDir(output, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil { return walkErr }
 		if entry.IsDir() { return nil }
