@@ -12,6 +12,7 @@ import (
 
 func TestNewRejectsInvalidCredentialsAndPublicHTTP(t *testing.T) {
 	if _,err:=New("http://example.com",strings.Repeat("x",32),nil);err==nil{t.Fatal("expected public HTTP rejection")}
+	if _,err:=New("http://media:8096",strings.Repeat("x",32),nil);err!=nil{t.Fatalf("private Compose media service rejected: %v",err)}
 	if _,err:=New("https://media.internal", "short",nil);err==nil{t.Fatal("expected short token rejection")}
 	if _,err:=New("https://media.internal/path",strings.Repeat("x",32),nil);err==nil{t.Fatal("expected path rejection")}
 }
