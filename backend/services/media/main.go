@@ -78,6 +78,7 @@ func main() {
 	if cfg.uploadTTL < time.Minute || cfg.uploadTTL > time.Hour { log.Fatal("MEDIA_UPLOAD_TTL must be between 1 minute and 1 hour") }
 	if cfg.downloadTTL < time.Minute || cfg.downloadTTL > 15*time.Minute { log.Fatal("MEDIA_DOWNLOAD_TTL must be between 1 minute and 15 minutes") }
 	if err:=validateStore(cfg.primary);err!=nil{log.Fatalf("invalid B2 primary configuration: %v",err)}
+	if err:=validateB2ApplicationKeyID(cfg.primary.access);err!=nil{log.Fatalf("invalid B2 primary configuration: %v",err)}
 	if err:=validateStore(cfg.replica);err!=nil{log.Fatalf("invalid R2 replica configuration: %v",err)}
 	cfg.identityEnabled = cfg.identityToken != ""
 	if cfg.identityEnabled {
@@ -87,6 +88,7 @@ func main() {
 		}
 		if subtle.ConstantTimeCompare([]byte(cfg.identityToken), []byte(cfg.token)) == 1 { log.Fatal("IDENTITY_EVIDENCE_INTERNAL_TOKEN must be distinct from MEDIA_INTERNAL_TOKEN") }
 		if err:=validateStore(cfg.identityPrimary);err!=nil{log.Fatalf("invalid B2 identity evidence configuration: %v",err)}
+		if err:=validateB2ApplicationKeyID(cfg.identityPrimary.access);err!=nil{log.Fatalf("invalid B2 identity evidence configuration: %v",err)}
 		if err:=validateIdentityStoreIsolation(cfg.primary,cfg.identityPrimary);err!=nil { log.Fatal(err) }
 	} else {
 		// Ignore stale identity bucket/key variables in ordinary deployments.
@@ -948,6 +950,18 @@ type lengthReader struct{io.Reader;n int64}
 func(r *lengthReader)Len64()int64{return r.n}
 func validateStore(s s3Store)error{u,err:=url.Parse(strings.TrimSpace(s.endpoint));privateHTTP := u != nil && u.Scheme=="http" && (u.Hostname()=="object-storage" || u.Hostname()=="localhost" || u.Hostname()=="127.0.0.1")
 	if err!=nil||u.Host==""||(!privateHTTP&&u.Scheme!="https")||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||(u.Path!=""&&u.Path!="/"){return errors.New("S3 endpoint must be HTTPS, or private Docker object-storage HTTP, without credentials, path, query or fragment")};if s.region==""||len(s.region)>64||strings.ContainsAny(s.region,"/\\\r\n")||s.bucket==""||len(s.bucket)>255||strings.ContainsAny(s.bucket,"/\\\r\n")||s.access==""||s.secret==""||strings.ContainsAny(s.access+s.secret,"\r\n"){return errors.New("S3 region, bucket and credentials must be valid non-empty single-line values")};return nil}
+func validateB2ApplicationKeyID(value string) error {
+	if len(value) != 25 {
+		return fmt.Errorf("Backblaze B2 application key ID must be 25 alphanumeric characters (received %d)", len(value))
+	}
+	for _, r := range value {
+		if !((r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) {
+			return errors.New("Backblaze B2 application key ID must contain only alphanumeric characters")
+		}
+	}
+	return nil
+}
+
 func objectURL(s s3Store,key string)(*url.URL,error){
 	if err:=validateStore(s);err!=nil{return nil,err};if !validObjectKey(key){return nil,errors.New("invalid object key")};base,err:=url.Parse(strings.TrimRight(s.endpoint,"/"));if err!=nil{return nil,err}
 	base.Path="/"+s.bucket+"/"+key;return base,nil
