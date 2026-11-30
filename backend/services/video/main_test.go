@@ -189,6 +189,25 @@ func TestUploadLimitEnvironment(t *testing.T) {
 }
 
 
+func TestCreatorChannelSubscriptionRoutesAreRegisteredAndRequireNativeSession(t *testing.T) {
+	handler := (&server{}).routes()
+	for _, tc := range []struct {
+		method string
+		path string
+	}{
+		{http.MethodGet, "/v1/subscriptions"},
+		{http.MethodPost, "/v1/channels/00000000-0000-4000-8000-000000000001/subscribe"},
+		{http.MethodDelete, "/v1/channels/00000000-0000-4000-8000-000000000001/subscribe"},
+	} {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(tc.method, tc.path, nil)
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusUnauthorized {
+			t.Fatalf("%s %s returned %d, want 401; route may be missing or unauthenticated", tc.method, tc.path, recorder.Code)
+		}
+	}
+}
+
 func TestChannelSubscriptionsRequireNativeAuthentication(t *testing.T) {
 	s := &server{}
 	recorder := httptest.NewRecorder()
