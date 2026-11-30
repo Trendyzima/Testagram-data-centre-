@@ -884,9 +884,20 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request, id string) {
 		for rows.Next() { var a asset; if err := rows.Scan(&a.owner,&a.key,&a.role); err != nil { rows.Close(); http.Error(w,"video media ledger unavailable",http.StatusServiceUnavailable); return }; assets=append(assets,a) }
 		rowsErr := rows.Err(); rows.Close()
 		if rowsErr != nil { http.Error(w,"video media ledger unavailable",http.StatusServiceUnavailable); return }
-		hasPoster,hasMaster := false,false
-		for _,a := range assets { if a.owner != owner { http.Error(w,"video media ownership mismatch",http.StatusConflict); return }; if a.role=="poster" { hasPoster=true }; if a.role=="hls:master.m3u8" { hasMaster=true } }
-		if !hasPoster || !hasMaster { http.Error(w,"durable video renditions are incomplete",http.StatusConflict); return }
+		hasPoster, hasMaster, hasRendition, hasSegment := false, false, false, false
+		for _, a := range assets {
+			if a.owner != owner { http.Error(w, "video media ownership mismatch", http.StatusConflict); return }
+			switch {
+			case a.role == "poster": hasPoster = true
+			case a.role == "hls:master.m3u8": hasMaster = true
+			case strings.HasPrefix(a.role, "hls:") && strings.HasSuffix(a.role, ".m3u8"): hasRendition = true
+			case strings.HasPrefix(a.role, "hls:") && strings.HasSuffix(a.role, ".ts"): hasSegment = true
+			}
+		}
+		if !hasPoster || !hasMaster || !hasRendition || !hasSegment || len(assets) < 4 || len(assets) > 10000 {
+			http.Error(w, "durable video renditions are incomplete or exceed the publication limit", http.StatusConflict)
+			return
+		}
 		keys := make([]string, 0, len(assets))
 		for _, a := range assets { keys = append(keys, a.key) }
 		authorization := strings.Fields(strings.TrimSpace(r.Header.Get("Authorization")))
