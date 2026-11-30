@@ -249,6 +249,10 @@ func (s *server) channelRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
+		if ownerID == user {
+			http.Error(w, "creators cannot subscribe to their own channel", http.StatusConflict)
+			return
+		}
 		if _, err := tx.Exec(r.Context(), `insert into testagram_video.subscriptions(channel_id,user_id) values($1,$2) on conflict do nothing`, channelID, user); err != nil {
 			http.Error(w, "subscription temporarily unavailable", http.StatusServiceUnavailable)
 			return
