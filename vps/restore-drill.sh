@@ -32,6 +32,7 @@ test -s "$STAGE/components.sha256" || { echo "Per-database checksum manifest mis
 grep -qx 'backup_scope=data_centre_and_service_metadata' "$STAGE/metadata.txt" || { echo "Backup scope does not identify the Data Centre service databases" >&2; exit 1; }
 grep -qx 'neon_database_required=false' "$STAGE/metadata.txt" || { echo "Legacy Neon database dependency is still present" >&2; exit 1; }
 grep -qx 'media_bytes_included=false' "$STAGE/metadata.txt" || { echo "Unexpected media backup scope metadata" >&2; exit 1; }
+grep -qx 'provider_media_bytes_included=false' "$STAGE/metadata.txt" || { echo "Provider media object backup scope must be explicit" >&2; exit 1; }
 grep -qx 'external_identity_documents_included=false' "$STAGE/metadata.txt" || { echo "Unexpected external identity-document backup scope metadata" >&2; exit 1; }
 grep -Eq '^media_database_included=(true|false)$' "$STAGE/metadata.txt" || { echo "Media database inclusion state is missing" >&2; exit 1; }
 grep -Eq '^federation_database_included=(true|false)$' "$STAGE/metadata.txt" || { echo "Federation database inclusion state is missing" >&2; exit 1; }
