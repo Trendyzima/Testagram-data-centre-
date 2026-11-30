@@ -522,7 +522,7 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "upload metadata update failed", 500)
 		return
 	}
-	if _, err = s.db.Exec(r.Context(), "insert into testagram_video.video_jobs(video_id,kind) values($1,'transcode'),($1,'poster')", videoID); err != nil {(video_id,kind) values($1,'transcode'),($1,'poster')", videoID); err != nil {
+	if _, err = s.db.Exec(r.Context(), "insert into testagram_video.video_jobs(video_id,kind) values($1,'transcode'),($1,'poster')", videoID); err != nil {
 		if s.media != nil { _ = s.media.Delete(r.Context(), user, user, videoMediaNamespace(visibility), objectKey) } else { _ = os.Remove(filepath.Join(s.mediaDir, objectKey)) }
 		s.failVideoUpload(r.Context(), reservationID, videoID, "job creation failed")
 		reservationFinalized = true
