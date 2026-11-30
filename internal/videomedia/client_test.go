@@ -92,3 +92,14 @@ func TestWaitProtectedRecoversInterruptedUploadAndReplicationFailure(t *testing.
 	if err := client.WaitProtected(context.Background(), owner, "media-public", key, 4, digest); err != nil { t.Fatal(err) }
 	if statuses != 3 || verifications != 2 { t.Fatalf("status/verification calls = %d/%d, want 3/2", statuses, verifications) }
 }
+
+
+func TestValidObjectAcceptsMOVAndMKVOriginals(t *testing.T) {
+	owner := "123e4567-e89b-12d3-a456-426614174000"
+	key := "users/" + owner + "/0123456789abcdef0123456789abcdef"
+	for _, contentType := range []string{"video/quicktime", "video/x-matroska"} {
+		if err := validObject(owner, "media-public", key, contentType, 1024); err != nil {
+			t.Errorf("valid source container %s rejected: %v", contentType, err)
+		}
+	}
+}
