@@ -133,7 +133,11 @@ export default {
     if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return json({ error: "websocket upgrade required" }, 426);
     }
-    if (!allowedOrigin(request.headers.get("Origin"), env)) return json({ error: "origin not allowed" }, 403);
+    const origin = request.headers.get("Origin");
+    // Browsers must present an explicitly allowed Origin. Native WebSocket
+    // clients do not send Origin; their short-lived, call-scoped ticket remains
+    // mandatory and is verified below before the socket is accepted.
+    if (origin && !allowedOrigin(origin, env)) return json({ error: "origin not allowed" }, 403);
     // The browser WebSocket API cannot set Authorization headers. Carry the
     // short-lived ticket in a requested subprotocol, but never echo that token
     // back as the negotiated protocol or place it in the URL.
