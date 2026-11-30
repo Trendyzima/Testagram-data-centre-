@@ -57,6 +57,15 @@ func (c *RegistrationClient) Register(ctx context.Context, asset RegistrationAss
 	return nil
 }
 
+func (c *RegistrationClient) SetVisibility(ctx context.Context, owner, key, visibility string) error {
+	if visibility != "public" { return errors.New("video media visibility promotion only supports public publication") }
+	var result struct { OK bool `json:"ok"`; Status string `json:"status"` }
+	in := map[string]string{"owner_id":owner,"key":key,"visibility":visibility}
+	if err := c.post(ctx, "/internal/video/media-assets/visibility", in, &result); err != nil { return fmt.Errorf("promote canonical CDN media asset: %w",err) }
+	if !result.OK || result.Status != "public" { return errors.New("Backend returned an invalid media visibility result") }
+	return nil
+}
+
 func (c *RegistrationClient) Revoke(ctx context.Context, owner, key string) error {
 	var result struct { OK bool `json:"ok"`; Status string `json:"status"` }
 	if err := c.post(ctx, "/internal/video/media-assets/revoke", map[string]string{"owner_id":owner,"key":key}, &result); err != nil { return fmt.Errorf("revoke canonical CDN media asset: %w",err) }
