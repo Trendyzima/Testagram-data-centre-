@@ -229,7 +229,7 @@ func validObject(owner,namespace,key,contentType string,size int64)error{
 	if len(owner)!=36||namespace!="media-public"&&namespace!="media-private"||size<1||size>5<<30{return errors.New("invalid durable video media identity or size")}
 	parts:=strings.Split(key,"/");if len(parts)!=3||parts[0]!="users"||parts[1]!=owner||len(parts[2])!=32{return errors.New("invalid durable media object key")}
 	if _,err:=hex.DecodeString(parts[2]);err!=nil{return errors.New("invalid durable media object key")}
-	switch contentType{case "video/mp4","video/webm","image/jpeg","application/vnd.apple.mpegurl","video/mp2t":return nil};return errors.New("unsupported durable video content type")
+	switch contentType{case "video/mp4","video/webm","video/quicktime","video/x-matroska","image/jpeg","application/vnd.apple.mpegurl","video/mp2t":return nil};return errors.New("unsupported durable video content type")
 }
 
 type countReader struct { r io.Reader; n int64 }
