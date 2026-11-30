@@ -28,6 +28,7 @@ type server struct {
 	db                *pgxpool.Pool
 	media             *videomedia.Client
 	mediaDir          string
+	publicCDNBaseURL  string
 	authJWTSecret     []byte
 	signKey           []byte
 	uploadSlots       chan struct{}
@@ -64,8 +65,12 @@ func main() {
 		mediaClient, err = videomedia.New(mustEnv("VIDEO_MEDIA_API_URL"), mustEnv("VIDEO_MEDIA_INTERNAL_TOKEN"), nil)
 		if err != nil { log.Fatal(err) }
 	}
+	publicCDNBaseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("VIDEO_PUBLIC_CDN_BASE_URL")), "/")
+	if mediaClient != nil && !strings.HasPrefix(publicCDNBaseURL, "https://") {
+		log.Fatal("VIDEO_PUBLIC_CDN_BASE_URL must be an HTTPS origin when durable video media is enabled")
+	}
 	s := &server{
-		db: db, media: mediaClient, mediaDir: mediaDir,
+		db: db, media: mediaClient, mediaDir: mediaDir, publicCDNBaseURL: publicCDNBaseURL,
 		authJWTSecret: []byte(nativeAuthSecret),
 		signKey: []byte(mustEnv("VIDEO_SIGNING_SECRET")), uploadSlots: make(chan struct{}, 2),
 		accountQuotaBytes: accountQuotaBytes, minFreeBytes: minFreeBytes,
@@ -96,7 +101,7 @@ func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "database unavailable", 503)
 		return
 	}
-	if s.media != nil { if err := s.media.Ready(r.Context()); err != nil { http.Error(w, "durable media unavailable", 503); return } }
+	if s.media != nil { if err := s.media.Ready(r.Context()); err != nil { http.Error(w, "durable media unavailable", 503); return }; if s.publicCDNBaseURL == "" { http.Error(w, "public CDN delivery unavailable", 503); return } }
 	jsonOut(w, 200, map[string]any{"ready": true})
 }
 
@@ -710,6 +715,8 @@ func (s *server) videoRoute(w http.ResponseWriter, r *http.Request) {
 		s.comments(w, r, id)
 	case "manifest":
 		s.manifest(w, r, id)
+	case "poster":
+		s.posterDelivery(w, r, id)
 	case "hls":
 		if len(parts) == 3 {
 			s.hls(w, r, id, parts[2])
@@ -996,6 +1003,12 @@ func (s *server) hls(w http.ResponseWriter, r *http.Request, id, file string) {
 		path = tmpPath
 	}
 	if !strings.HasSuffix(file, ".m3u8") {
+		if s.media != nil && strings.HasSuffix(file, ".ts") {
+			var objectKey string
+			if err := s.db.QueryRow(r.Context(), "select object_key from testagram_video.video_media_assets where video_id=$1 and role=$2", id, "hls:"+file).Scan(&objectKey); err != nil { http.NotFound(w,r); return }
+			http.Redirect(w,r,s.publicCDNBaseURL+"/v1/"+objectKey,http.StatusTemporaryRedirect)
+			return
+		}
 		if strings.HasSuffix(file, ".ts") { w.Header().Set("Content-Type", "video/mp2t") }
 		w.Header().Set("Cache-Control", "private, max-age=300")
 		http.ServeFile(w, r, path)
@@ -1003,21 +1016,40 @@ func (s *server) hls(w http.ResponseWriter, r *http.Request, id, file string) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil { http.NotFound(w, r); return }
-	if strings.HasSuffix(file, ".m3u8") {
-		lines := strings.Split(string(data), "\n")
-		for i, line := range lines {
-			if line != "" && !strings.HasPrefix(line, "#") && !strings.Contains(line, "?token=") {
-				lines[i] = line + "?token=" + token
-			}
+	lines := strings.Split(string(data), "\n")
+	for i, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") { continue }
+		if s.media != nil && strings.HasSuffix(line, ".ts") {
+			var objectKey string
+			if err := s.db.QueryRow(r.Context(), "select object_key from testagram_video.video_media_assets where video_id=$1 and role=$2", id, "hls:"+line).Scan(&objectKey); err != nil { http.Error(w,"durable HLS segment is not registered",http.StatusServiceUnavailable); return }
+			lines[i] = s.publicCDNBaseURL + "/v1/" + objectKey
+		} else if !strings.Contains(line, "?token=") {
+			lines[i] = line + "?token=" + token
 		}
-		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-		w.Header().Set("Cache-Control", "private, no-store")
-		_, _ = w.Write([]byte(strings.Join(lines, "\n")))
-		return
 	}
+	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+	w.Header().Set("Cache-Control", "private, no-store")
+	_, _ = w.Write([]byte(strings.Join(lines, "\n")))
+	return
 	if strings.HasSuffix(file, ".ts") { w.Header().Set("Content-Type", "video/mp2t") }
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	http.ServeFile(w, r, path)
+}
+
+func (s *server) posterDelivery(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead { w.Header().Set("Allow","GET, HEAD"); http.Error(w,"method not allowed",http.StatusMethodNotAllowed); return }
+	if !s.publicVideoReady(r.Context(),id) { http.NotFound(w,r); return }
+	var key string
+	if err := s.db.QueryRow(r.Context(), "select object_key from testagram_video.video_media_assets where video_id=$1 and role='poster'", id).Scan(&key); err != nil { http.NotFound(w,r); return }
+	if s.media != nil {
+		if s.publicCDNBaseURL == "" { http.Error(w,"poster CDN unavailable",http.StatusServiceUnavailable); return }
+		http.Redirect(w,r,s.publicCDNBaseURL+"/v1/"+key,http.StatusTemporaryRedirect)
+		return
+	}
+	path := filepath.Join(s.mediaDir,"videos","posters",id,"poster.jpg")
+	w.Header().Set("Content-Type","image/jpeg")
+	http.ServeFile(w,r,path)
 }
 
 func validVideoPlaybackSession(session string) bool {
