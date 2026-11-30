@@ -280,7 +280,15 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", 405)
 		return
 	}
-	rows, err := s.db.Query(r.Context(), `select id,channel_id,title,description,visibility,status,duration_ms,width,height,view_count,like_count,comment_count,published_at from testagram_video.videos where visibility='public' and status='ready' order by published_at desc nulls last,created_at desc limit 50`)
+	rows, err := s.db.Query(r.Context(), `
+		select v.id,v.channel_id,c.name,c.handle,v.title,v.description,v.visibility,v.status,
+		       v.duration_ms,v.width,v.height,v.view_count,v.like_count,v.comment_count,v.published_at
+		from testagram_video.videos v
+		join testagram_video.channels c on c.id=v.channel_id
+		where v.visibility='public' and v.status='ready'
+		order by v.published_at desc nulls last,v.created_at desc
+		limit 50
+	`)
 	if err != nil {
 		http.Error(w, "feed failed", 500)
 		return
@@ -289,6 +297,8 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 	type item struct {
 		ID          string     `json:"id"`
 		ChannelID   string     `json:"channel_id"`
+		ChannelName string     `json:"channel_name"`
+		ChannelHandle string   `json:"channel_handle"`
 		Title       string     `json:"title"`
 		Description string     `json:"description"`
 		Visibility  string     `json:"visibility"`
@@ -305,7 +315,7 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 	out := make([]item, 0, 50)
 	for rows.Next() {
 		var v item
-		if err := rows.Scan(&v.ID, &v.ChannelID, &v.Title, &v.Description, &v.Visibility, &v.Status, &v.DurationMS, &v.Width, &v.Height, &v.Views, &v.Likes, &v.Comments, &v.PublishedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.ChannelID, &v.ChannelName, &v.ChannelHandle, &v.Title, &v.Description, &v.Visibility, &v.Status, &v.DurationMS, &v.Width, &v.Height, &v.Views, &v.Likes, &v.Comments, &v.PublishedAt); err != nil {
 			http.Error(w, "feed failed", 500)
 			return
 		}
