@@ -95,9 +95,10 @@ test("signaling accepts bounded SDP and ICE only and stamps verified sender", ()
 test("call.ended closes only the call room and deduplicates signed outbox events", async () => {
   const storageValues = new Map<string, unknown>();
   let dedupeTTL: number | undefined;
+  const sent: string[] = [];
   const socket = {
     closed: false,
-    send() {},
+    send(value: string) { sent.push(value); },
     close() { this.closed = true; },
     serializeAttachment() {},
     deserializeAttachment() { return { roomID: callID, subject, scope: "media:signal", expiresAt: Math.floor(Date.now() / 1000) + 120 }; },
@@ -133,6 +134,9 @@ test("call.ended closes only the call room and deduplicates signed outbox events
   assert.equal(socket.closed, true);
   assert.equal(storageValues.get("ended"), true);
   assert.equal(dedupeTTL, 86400);
+  assert.equal(sent.length, 1);
+  assert.equal(JSON.parse(sent[0]).event_type, "call.ended");
+  assert.equal(JSON.parse(sent[0]).payload.call_id, callID);
 });
 
 test("Backend call event publisher fans out to both conversation and call rooms", async () => {

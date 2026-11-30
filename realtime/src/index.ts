@@ -385,10 +385,27 @@ export class ConversationRoom {
 
       if (event.event_type === "call.ended" && event.payload.call_id === roomID) {
         await this.state.storage.put("ended", true);
+        const envelope = JSON.stringify({
+          type: "event",
+          event_id: event.event_id,
+          event_type: event.event_type,
+          occurred_at: event.occurred_at,
+          payload: event.payload,
+        });
+        let delivered = 0;
         for (const socket of this.state.getWebSockets(roomID)) {
+          const attachment = socket.deserializeAttachment() as SocketAttachment | null;
+          if (attachment?.scope !== "media:signal" ||
+              attachment.expiresAt <= Math.floor(Date.now() / 1000)) continue;
+          try {
+            socket.send(envelope);
+            delivered++;
+          } catch {
+            /* Close below; the peer must not retain an orphaned call socket. */
+          }
           try { socket.close(4000, "call_ended"); } catch { /* already closed */ }
         }
-        return json({ accepted: true, ended: true, delivered: 0 }, 200);
+        return json({ accepted: true, ended: true, delivered }, 200);
       }
 
       const envelope = JSON.stringify({
