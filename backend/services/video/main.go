@@ -866,8 +866,9 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request, id string) {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
-	var owner, status string
-	if err := s.db.QueryRow(r.Context(), "select owner_id,status from testagram_video.videos where id=$1", id).Scan(&owner, &status); err != nil || owner != user {
+	var owner, status, previousVisibility string
+	var previousPublishedAt *time.Time
+	if err := s.db.QueryRow(r.Context(), "select owner_id,status,visibility,published_at from testagram_video.videos where id=$1", id).Scan(&owner, &status, &previousVisibility, &previousPublishedAt); err != nil || owner != user {
 		http.Error(w, "not found", 404)
 		return
 	}
@@ -905,15 +906,30 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request, id string) {
 			http.Error(w, "authenticated creator session required", http.StatusUnauthorized)
 			return
 		}
+		// Commit the product's public state before promoting CDN assets. If the
+		// Backend bridge fails, restore the previous product visibility. This
+		// ordering prevents an asset-ledger promotion from succeeding while the
+		// canonical video row remains private because its later update failed.
+		if _, err := s.db.Exec(r.Context(), "update testagram_video.videos set visibility='public',published_at=coalesce(published_at,now()),updated_at=now() where id=$1", id); err != nil {
+			http.Error(w, "publish failed", http.StatusInternalServerError)
+			return
+		}
 		if err := s.registration.PublishAssets(r.Context(), owner, keys, authorization[1]); err != nil {
+			rollbackCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, rollbackErr := s.db.Exec(rollbackCtx, "update testagram_video.videos set visibility=$2,published_at=$3,updated_at=now() where id=$1", id, previousVisibility, previousPublishedAt)
+			cancel()
+			if rollbackErr != nil {
+				log.Printf("video publication rollback %s failed: %v", id, rollbackErr)
+			}
 			log.Printf("video CDN publication %s: %v", id, err)
 			http.Error(w, "video CDN publication unavailable", http.StatusServiceUnavailable)
 			return
 		}
-	}
-	if _, err := s.db.Exec(r.Context(), "update testagram_video.videos set visibility='public',published_at=now(),updated_at=now() where id=$1", id); err != nil {
-		http.Error(w, "publish failed", 500)
-		return
+	} else {
+		if _, err := s.db.Exec(r.Context(), "update testagram_video.videos set visibility='public',published_at=coalesce(published_at,now()),updated_at=now() where id=$1", id); err != nil {
+			http.Error(w, "publish failed", http.StatusInternalServerError)
+			return
+		}
 	}
 	jsonOut(w, 200, map[string]string{"status": "public"})
 }
