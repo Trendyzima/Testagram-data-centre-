@@ -187,3 +187,16 @@ func privateHost(host string) bool {
 	if host=="localhost" || strings.HasSuffix(host,".internal") { return true }
 	ip:=net.ParseIP(host);return ip!=nil&&(ip.IsLoopback()||ip.IsPrivate()||ip.IsLinkLocalUnicast())
 }
+
+func (c *Client) DeleteAndWait(ctx context.Context, requester, owner, namespace, key string) error {
+	if err := c.Delete(ctx, requester, owner, namespace, key); err != nil { return err }
+	deadline := time.NewTimer(c.pollTimeout); defer deadline.Stop()
+	ticker := time.NewTicker(c.pollInterval); defer ticker.Stop()
+	for {
+		state, err := c.Status(ctx, owner, namespace, key)
+		if err != nil { return fmt.Errorf("read deletion state: %w", err) }
+		if state.Status == "deleted" { return nil }
+		if state.Status != "delete_pending" { return fmt.Errorf("unexpected deletion state %q", state.Status) }
+		select { case <-ctx.Done(): return ctx.Err(); case <-deadline.C: return errors.New("timed out waiting for durable object deletion"); case <-ticker.C: }
+	}
+}
