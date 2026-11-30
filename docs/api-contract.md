@@ -34,8 +34,8 @@ proxies the supported public product routes to this service.
 
 Subscription writes lock the target channel and commit the unique subscription
 edge plus the denormalized subscriber count in one PostgreSQL transaction.
-The count is recomputed from canonical subscription rows, so retries do not
-double-count. The Backend public API is the only client entry point and forwards
+Creators cannot subscribe to their own channel (409 Conflict). The count is
+recomputed from canonical subscription rows, so retries do not double-count. The Backend public API is the only client entry point and forwards
 the user's native access token to the private video service; worker registration
 credentials are not accepted for these user actions.
 
