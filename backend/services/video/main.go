@@ -27,6 +27,7 @@ import (
 type server struct {
 	db                *pgxpool.Pool
 	media             *videomedia.Client
+	registration      *videomedia.RegistrationClient
 	mediaDir          string
 	publicCDNBaseURL  string
 	authJWTSecret     []byte
@@ -61,8 +62,11 @@ func main() {
 		log.Fatal("TESTAGRAM_AUTH_JWT_SECRET must contain at least 32 characters")
 	}
 	var mediaClient *videomedia.Client
+	var registrationClient *videomedia.RegistrationClient
 	if enabled, err := strconv.ParseBool(env("VIDEO_DURABLE_MEDIA_ENABLED", "false")); err != nil { log.Fatal("VIDEO_DURABLE_MEDIA_ENABLED must be true or false") } else if enabled {
 		mediaClient, err = videomedia.New(mustEnv("VIDEO_MEDIA_API_URL"), mustEnv("VIDEO_MEDIA_INTERNAL_TOKEN"), nil)
+		if err != nil { log.Fatal(err) }
+		registrationClient, err = videomedia.NewRegistration(mustEnv("VIDEO_MEDIA_REGISTRATION_URL"), mustEnv("VIDEO_MEDIA_REGISTRATION_TOKEN"), nil)
 		if err != nil { log.Fatal(err) }
 	}
 	publicCDNBaseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("VIDEO_PUBLIC_CDN_BASE_URL")), "/")
@@ -70,7 +74,7 @@ func main() {
 		log.Fatal("VIDEO_PUBLIC_CDN_BASE_URL must be an HTTPS origin when durable video media is enabled")
 	}
 	s := &server{
-		db: db, media: mediaClient, mediaDir: mediaDir, publicCDNBaseURL: publicCDNBaseURL,
+		db: db, media: mediaClient, registration: registrationClient, mediaDir: mediaDir, publicCDNBaseURL: publicCDNBaseURL,
 		authJWTSecret: []byte(nativeAuthSecret),
 		signKey: []byte(mustEnv("VIDEO_SIGNING_SECRET")), uploadSlots: make(chan struct{}, 2),
 		accountQuotaBytes: accountQuotaBytes, minFreeBytes: minFreeBytes,
@@ -101,7 +105,7 @@ func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "database unavailable", 503)
 		return
 	}
-	if s.media != nil { if err := s.media.Ready(r.Context()); err != nil { http.Error(w, "durable media unavailable", 503); return }; if s.publicCDNBaseURL == "" { http.Error(w, "public CDN delivery unavailable", 503); return } }
+	if s.media != nil { if err := s.media.Ready(r.Context()); err != nil { http.Error(w, "durable media unavailable", 503); return }; if s.publicCDNBaseURL == "" || s.registration == nil { http.Error(w, "public CDN registration unavailable", 503); return } }
 	jsonOut(w, 200, map[string]any{"ready": true})
 }
 
@@ -864,6 +868,20 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request, id string) {
 	if status != "ready" {
 		http.Error(w, "video not ready", 409)
 		return
+	}
+	if s.media != nil {
+		if s.registration == nil { http.Error(w, "CDN registration unavailable", http.StatusServiceUnavailable); return }
+		rows, err := s.db.Query(r.Context(), "select owner_id::text,object_key,role from testagram_video.video_media_assets where video_id=$1 and role <> 'original' order by role", id)
+		if err != nil { http.Error(w, "video media ledger unavailable", http.StatusServiceUnavailable); return }
+		type asset struct { owner,key,role string }
+		assets := make([]asset,0)
+		for rows.Next() { var a asset; if err := rows.Scan(&a.owner,&a.key,&a.role); err != nil { rows.Close(); http.Error(w,"video media ledger unavailable",http.StatusServiceUnavailable); return }; assets=append(assets,a) }
+		rowsErr := rows.Err(); rows.Close()
+		if rowsErr != nil { http.Error(w,"video media ledger unavailable",http.StatusServiceUnavailable); return }
+		hasPoster,hasMaster := false,false
+		for _,a := range assets { if a.owner != owner { http.Error(w,"video media ownership mismatch",http.StatusConflict); return }; if a.role=="poster" { hasPoster=true }; if a.role=="hls:master.m3u8" { hasMaster=true } }
+		if !hasPoster || !hasMaster { http.Error(w,"durable video renditions are incomplete",http.StatusConflict); return }
+		for _,a := range assets { if err := s.registration.SetVisibility(r.Context(),a.owner,a.key,"public"); err != nil { log.Printf("video CDN publication %s: %v",a.key,err); http.Error(w,"video CDN publication unavailable",http.StatusServiceUnavailable); return } }
 	}
 	if _, err := s.db.Exec(r.Context(), "update testagram_video.videos set visibility='public',published_at=now(),updated_at=now() where id=$1", id); err != nil {
 		http.Error(w, "publish failed", 500)
