@@ -24,7 +24,15 @@ Set REALTIME_ALLOWED_ORIGINS to the exact approved Testagram web origins. The co
 
 ## Deployment status
 
-The Wrangler configuration now declares the `realtime.testagram.site/*` route, but this source change does not deploy the Worker or create DNS. Runtime availability still requires the Cloudflare deployment and DNS record. It requires Backend endpoints for ticket issuance, conversation membership authorization, durable message writes and signed event publication. It also requires Cloudflare account binding, secrets, custom-domain routing, abuse controls, metrics and load tests. Do not expose the Worker or claim production realtime readiness until those dependencies are implemented and tested.
+The Wrangler configuration declares the canonical `realtime.testagram.site/*` route. Source changes and dry-run CI do not deploy the Worker or prove DNS/TLS or runtime availability.
+
+A guarded GitHub Actions workflow, `Deploy Testagram Realtime Worker`, is the production deployment path. It requires an explicit `confirm_production_deploy=true` dispatch and the production environment. Configure these GitHub environment secrets before dispatch:
+
+- `CLOUDFLARE_API_TOKEN`: scoped to deploy Workers and manage the configured route.
+- `REALTIME_TICKET_SECRET`: exactly the same 32+ byte secret as Backend.
+- `REALTIME_PUBLISH_SECRET`: exactly the same 32+ byte secret as Backend and distinct from the ticket secret.
+
+The workflow runs the Worker tests and Wrangler dry-run before deploying, then installs both secrets into Cloudflare without printing them. The Wrangler config pins the exact browser origins. DNS/TLS, custom-domain routing, Backend secret equality, abuse controls, metrics and load tests still require separate runtime acceptance. Do not claim production realtime readiness until those checks pass.
 
 
 ## Authenticated call signaling rooms
