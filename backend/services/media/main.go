@@ -979,7 +979,7 @@ func validUpload(in uploadRequest) bool {
 	return validMediaKey(in.Key, in.OwnerID) && allowedMediaType(in.ContentType) && in.SizeBytes <= 5<<30
 }
 func allowedMediaType(v string) bool {
-	switch v { case "image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "video/mp4", "video/webm", "video/quicktime", "video/x-matroska": return true }
+	switch v { case "image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "video/mp4", "video/webm", "video/quicktime", "video/x-matroska", "application/vnd.apple.mpegurl", "video/mp2t": return true }
 	return false
 }
 func allowedIdentityEvidenceType(v string) bool {
