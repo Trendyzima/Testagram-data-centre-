@@ -28,7 +28,13 @@ type job struct {
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--healthcheck" {
-		if err := healthcheck(context.Background(), os.Getenv("DATABASE_URL"), env("VIDEO_MEDIA_ROOT", "/media")); err != nil {
+		var mediaClient *videomedia.Client
+		if enabled, parseErr := strconv.ParseBool(env("VIDEO_DURABLE_MEDIA_ENABLED", "false")); parseErr != nil { log.Fatal("VIDEO_DURABLE_MEDIA_ENABLED must be true or false") } else if enabled {
+			var err error
+			mediaClient, err = videomedia.New(mustEnv("VIDEO_MEDIA_API_URL"), mustEnv("VIDEO_MEDIA_INTERNAL_TOKEN"), nil)
+			if err != nil { log.Fatal(err) }
+		}
+		if err := healthcheckWithMedia(context.Background(), os.Getenv("DATABASE_URL"), env("VIDEO_MEDIA_ROOT", "/media"), mediaClient); err != nil {
 			log.Printf("video worker readiness: %v", err)
 			os.Exit(1)
 		}
@@ -228,7 +234,9 @@ func runOneMediaCleanupWithMedia(ctx context.Context, db *pgxpool.Pool, root str
 	return true, nil
 }
 
-func healthcheck(parent context.Context, databaseURL, root string) error {
+func healthcheck(parent context.Context, databaseURL, root string) error { return healthcheckWithMedia(parent, databaseURL, root, nil) }
+
+func healthcheckWithMedia(parent context.Context, databaseURL, root string, media *videomedia.Client) error {
 	if databaseURL == "" {
 		return fmt.Errorf("DATABASE_URL is required")
 	}
@@ -243,6 +251,7 @@ func healthcheck(parent context.Context, databaseURL, root string) error {
 	if err := db.Ping(ctx); err != nil {
 		return fmt.Errorf("database readiness: %w", err)
 	}
+	if media != nil { if err := media.Ready(ctx); err != nil { return fmt.Errorf("durable media readiness: %w", err) } }
 	return checkMediaRoot(root)
 }
 
