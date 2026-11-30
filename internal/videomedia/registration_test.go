@@ -32,10 +32,10 @@ func TestRegistrationClientRegistersAndRevokesCanonicalAssets(t *testing.T) {
 			if in["owner_id"] != owner || in["key"] != key { t.Errorf("unexpected revoke: %+v",in) }
 			_,_ = w.Write([]byte(`{"ok":true,"status":"deleted"}`))
 		case "/internal/video/media-assets/visibility":
-			var in map[string]string
+			var in struct { OwnerID string `json:"owner_id"`; Keys []string `json:"keys"`; Visibility string `json:"visibility"` }
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil { t.Errorf("decode visibility: %v",err) }
-			if in["owner_id"] != owner || in["key"] != key || in["visibility"] != "public" { t.Errorf("unexpected visibility update: %+v",in) }
-			_,_ = w.Write([]byte(`{"ok":true,"status":"public"}`))
+			if in.OwnerID != owner || len(in.Keys) != 1 || in.Keys[0] != key || in.Visibility != "public" { t.Errorf("unexpected visibility update: %+v",in) }
+			_,_ = w.Write([]byte(`{"ok":true,"status":"public","assets":1}`))
 		default:
 			http.NotFound(w,r)
 		}
