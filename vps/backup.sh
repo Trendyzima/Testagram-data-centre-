@@ -131,4 +131,5 @@ fi
 
 printf 'Encrypted Data Centre database backup created, transferred and checksum-verified: %s\n' "$ENCRYPTED"
 printf 'Remote destination: %s\n' "$BACKUP_REMOTE"
-printf 'Note: Identity verification documents and B2/R2 media bytes are outside this database archive.\n'
+printf 'Local video media included: %s (%s files, %s bytes).\n' "$local_video_media_included" "$local_video_media_files" "$local_video_media_bytes"
+printf 'Note: B2/R2 provider objects and external identity verification documents remain outside this archive.\n'
