@@ -81,3 +81,12 @@ func TestValidateGeneratedOutputRequiresPoster(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "poster.jpg"), []byte("jpeg"), 0600); err != nil { t.Fatal(err) }
 	if err := validateGeneratedOutput(root, "poster"); err != nil { t.Fatalf("valid poster rejected: %v", err) }
 }
+
+func TestGeneratedAssetVisibilityNeverPublishesDuringProcessing(t *testing.T) {
+	for _, requested := range []string{"private", "unlisted", "public", "unknown"} {
+		_ = requested // visibility intent must not influence worker registration.
+		if got := generatedAssetVisibility(); got != "private" {
+			t.Fatalf("worker registration visibility = %q, want private", got)
+		}
+	}
+}
