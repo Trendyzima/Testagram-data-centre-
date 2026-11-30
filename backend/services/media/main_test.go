@@ -57,6 +57,11 @@ func TestMediaUploadValidation(t *testing.T) {
 	if !validMediaKey("users/testagram.user_123/0123456789abcdef0123456789abcdef", "testagram.user_123") { t.Fatal("canonical Testagram owner-bound key rejected") }
 	base := uploadRequest{OwnerID:"owner-1", Namespace:"media-private", Key:"users/owner-1/0123456789abcdef0123456789abcdef", ContentType:"video/mp4", SizeBytes:1024}
 	if !validUpload(base) { t.Fatal("valid upload rejected") }
+	for _, contentType := range []string{"application/vnd.apple.mpegurl", "video/mp2t"} {
+		hls := base
+		hls.ContentType = contentType
+		if !validUpload(hls) { t.Fatalf("valid HLS media type %q rejected", contentType) }
+	}
 	cases := []uploadRequest{base, base, base, base, base, base, base, base, base}
 	cases[0].Namespace = "public"
 	cases[1].Key = "../escape"
@@ -645,7 +650,6 @@ func TestValidateB2ApplicationKeyIDRejectsAccountIDAndMalformedValues(t *testing
 		}
 	}
 }
-
 
 func TestAllowedMediaTypeIncludesVideoContainers(t *testing.T) {
 	for _, contentType := range []string{"video/mp4", "video/webm", "video/quicktime", "video/x-matroska"} {
