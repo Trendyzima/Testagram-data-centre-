@@ -828,18 +828,26 @@ jobs:
             test -s "$stage/$dump_name.dump"
           done
 
-          # Match the production multi-database archive contract.
+          # Match the production multi-database and local-video archive contract.
           (cd "$stage" && sha256sum ./*.dump > components.sha256)
+          mkdir -p "$stage/video-media-fixture"
+          printf 'abc' > "$stage/video-media-fixture/fixture.mp4"
+          (cd "$stage/video-media-fixture" && sha256sum ./fixture.mp4) > "$stage/video-media.sha256"
+          tar -czf "$stage/video-media.tar.gz" -C "$stage/video-media-fixture" .
           cat > "$stage/metadata.txt" <<'EOF'
           backup_scope=data_centre_and_service_metadata
           neon_database_required=false
           cross_database_atomic=not_atomic; coordinated_restore_requires_maintenance_window
           media_bytes_included=false
+          provider_media_bytes_included=false
+          local_video_media_included=true
+          local_video_media_files=1
+          local_video_media_bytes=3
           external_identity_documents_included=false
           media_database_included=true
           federation_database_included=true
           EOF
-          tar -czf "$stage/testagram-ci-backup.tar.gz" -C "$stage" data-centre.dump media.dump federation.dump components.sha256 metadata.txt
+          tar -czf "$stage/testagram-ci-backup.tar.gz" -C "$stage" data-centre.dump media.dump federation.dump components.sha256 video-media.tar.gz video-media.sha256 metadata.txt
           age-keygen -o "$stage/restore-identity.txt"
           chmod 600 "$stage/restore-identity.txt"
           recipient="$(age-keygen -y "$stage/restore-identity.txt")"
