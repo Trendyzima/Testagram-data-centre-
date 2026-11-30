@@ -50,6 +50,23 @@ func NewRegistration(baseURL, token string, hc *http.Client) (*RegistrationClien
 	return &RegistrationClient{endpoint:u,token:token,http:hc},nil
 }
 
+func (c *RegistrationClient) Ready(ctx context.Context) error {
+	target := *c.endpoint
+	target.Path = "/internal/video/media-assets/readyz"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil { return err }
+	req.Header.Set("Accept","application/json")
+	req.Header.Set("X-Testagram-Video-Media-Token",c.token)
+	resp, err := c.http.Do(req)
+	if err != nil { return fmt.Errorf("Backend media registration readiness: %w",err) }
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { return fmt.Errorf("Backend media registration readiness returned HTTP %d",resp.StatusCode) }
+	var result struct { OK bool `json:"ok"`; Status string `json:"status"` }
+	if err := json.NewDecoder(io.LimitReader(resp.Body,16<<10)).Decode(&result); err != nil { return errors.New("Backend media registration readiness returned invalid JSON") }
+	if !result.OK || result.Status != "ready" { return errors.New("Backend media registration is not ready") }
+	return nil
+}
+
 func (c *RegistrationClient) Register(ctx context.Context, asset RegistrationAsset) error {
 	var result struct { OK bool `json:"ok"`; Status string `json:"status"` }
 	if err := c.post(ctx, "/internal/video/media-assets", asset, &result); err != nil { return fmt.Errorf("register canonical CDN media asset: %w",err) }
