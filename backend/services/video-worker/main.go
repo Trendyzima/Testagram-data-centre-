@@ -33,13 +33,15 @@ type job struct {
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--healthcheck" {
 		var mediaClient *videomedia.Client
+		var registrationClient *videomedia.RegistrationClient
 		if enabled, parseErr := strconv.ParseBool(env("VIDEO_DURABLE_MEDIA_ENABLED", "false")); parseErr != nil { log.Fatal("VIDEO_DURABLE_MEDIA_ENABLED must be true or false") } else if enabled {
 			var err error
 			mediaClient, err = videomedia.New(mustEnv("VIDEO_MEDIA_API_URL"), mustEnv("VIDEO_MEDIA_INTERNAL_TOKEN"), nil)
 			if err != nil { log.Fatal(err) }
-			if _, err = videomedia.NewRegistration(mustEnv("VIDEO_MEDIA_REGISTRATION_URL"), mustEnv("VIDEO_MEDIA_REGISTRATION_TOKEN"), nil); err != nil { log.Fatal(err) }
+			registrationClient, err = videomedia.NewRegistration(mustEnv("VIDEO_MEDIA_REGISTRATION_URL"), mustEnv("VIDEO_MEDIA_REGISTRATION_TOKEN"), nil)
+			if err != nil { log.Fatal(err) }
 		}
-		if err := healthcheckWithMedia(context.Background(), os.Getenv("DATABASE_URL"), env("VIDEO_MEDIA_ROOT", "/media"), mediaClient); err != nil {
+		if err := healthcheckWithServices(context.Background(), os.Getenv("DATABASE_URL"), env("VIDEO_MEDIA_ROOT", "/media"), mediaClient, registrationClient); err != nil {
 			log.Printf("video worker readiness: %v", err)
 			os.Exit(1)
 		}
@@ -279,6 +281,10 @@ func runOneMediaCleanupWithServices(ctx context.Context, db *pgxpool.Pool, root 
 func healthcheck(parent context.Context, databaseURL, root string) error { return healthcheckWithMedia(parent, databaseURL, root, nil) }
 
 func healthcheckWithMedia(parent context.Context, databaseURL, root string, media *videomedia.Client) error {
+	return healthcheckWithServices(parent, databaseURL, root, media, nil)
+}
+
+func healthcheckWithServices(parent context.Context, databaseURL, root string, media *videomedia.Client, registration *videomedia.RegistrationClient) error {
 	if databaseURL == "" {
 		return fmt.Errorf("DATABASE_URL is required")
 	}
@@ -293,7 +299,11 @@ func healthcheckWithMedia(parent context.Context, databaseURL, root string, medi
 	if err := db.Ping(ctx); err != nil {
 		return fmt.Errorf("database readiness: %w", err)
 	}
-	if media != nil { if err := media.Ready(ctx); err != nil { return fmt.Errorf("durable media readiness: %w", err) } }
+	if media != nil {
+		if err := media.Ready(ctx); err != nil { return fmt.Errorf("durable media readiness: %w", err) }
+		if registration == nil { return errors.New("Backend media registration client is required when durable media is enabled") }
+		if err := registration.Ready(ctx); err != nil { return fmt.Errorf("Backend media registration readiness: %w", err) }
+	}
 	return checkMediaRoot(root)
 }
 
