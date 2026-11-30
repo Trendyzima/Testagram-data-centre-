@@ -28,5 +28,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Run realtime protocol and lifecycle tests
+        run: npx --yes tsx@4.20.6 --test src/index.test.ts
       - name: Build Worker without deploying
         run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/testagram-realtime-worker
