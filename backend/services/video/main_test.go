@@ -189,6 +189,16 @@ func TestUploadLimitEnvironment(t *testing.T) {
 }
 
 
+func TestChannelSubscriptionsRequireNativeAuthentication(t *testing.T) {
+	s := &server{}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/v1/subscriptions", nil)
+	s.subscriptions(recorder, request)
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("subscription list returned %d, want %d", recorder.Code, http.StatusUnauthorized)
+	}
+}
+
 func TestChannelSubscriptionRouteRejectsInvalidAndUnauthenticatedRequests(t *testing.T) {
 	s := &server{}
 	for _, tc := range []struct {
