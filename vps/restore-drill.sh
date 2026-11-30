@@ -34,7 +34,9 @@ grep -qx 'neon_database_required=false' "$STAGE/metadata.txt" || { echo "Legacy 
 grep -qx 'media_bytes_included=false' "$STAGE/metadata.txt" || { echo "Unexpected media backup scope metadata" >&2; exit 1; }
 grep -qx 'external_identity_documents_included=false' "$STAGE/metadata.txt" || { echo "Unexpected external identity-document backup scope metadata" >&2; exit 1; }
 grep -Eq '^media_database_included=(true|false)$' "$STAGE/metadata.txt" || { echo "Media database inclusion state is missing" >&2; exit 1; }
-grep -Eq '^federation_database_included=(true|false)docker run -d --name "$CONTAINER" --network none -e "POSTGRES_PASSWORD=$PASS" "$RESTORE_IMAGE" >/dev/null
+grep -Eq '^federation_database_included=(true|false)
+# Restore into a network-isolated disposable database. No public port is bound.
+docker run -d --name "$CONTAINER" --network none -e "POSTGRES_PASSWORD=$PASS" "$RESTORE_IMAGE" >/dev/null
 ready=0
 for _ in $(seq 1 60); do
   if docker exec "$CONTAINER" pg_isready -U postgres -d postgres >/dev/null 2>&1; then ready=1; break; fi
@@ -72,7 +74,9 @@ echo "Backend product PostgreSQL is restored separately by the Backend repositor
 echo "Local creator-video media was extracted into an isolated temporary directory and verified against per-file SHA-256 and file-count metadata."
 echo "B2/R2 provider object bytes and external identity-evidence documents still require separate provider-backed backup and restore drills."
  "$STAGE/metadata.txt" || { echo "Federation database inclusion state is missing" >&2; exit 1; }
-grep -Eq '^local_video_media_included=(true|false)docker run -d --name "$CONTAINER" --network none -e "POSTGRES_PASSWORD=$PASS" "$RESTORE_IMAGE" >/dev/null
+grep -Eq '^local_video_media_included=(true|false)
+# Restore into a network-isolated disposable database. No public port is bound.
+docker run -d --name "$CONTAINER" --network none -e "POSTGRES_PASSWORD=$PASS" "$RESTORE_IMAGE" >/dev/null
 ready=0
 for _ in $(seq 1 60); do
   if docker exec "$CONTAINER" pg_isready -U postgres -d postgres >/dev/null 2>&1; then ready=1; break; fi
@@ -109,7 +113,9 @@ echo "Data Centre infrastructure, configured media lifecycle and Federation data
 echo "Backend product PostgreSQL is restored separately by the Backend repository's self-hosted restore drill."
 echo "B2/R2 media object bytes and external identity-evidence documents still require provider-backed backup and restore drills."
  "$STAGE/metadata.txt" || { echo "Local video media inclusion state is missing" >&2; exit 1; }
-grep -Eq '^local_video_media_files=[0-9]+docker run -d --name "$CONTAINER" --network none -e "POSTGRES_PASSWORD=$PASS" "$RESTORE_IMAGE" >/dev/null
+grep -Eq '^local_video_media_files=[0-9]+
+# Restore into a network-isolated disposable database. No public port is bound.
+docker run -d --name "$CONTAINER" --network none -e "POSTGRES_PASSWORD=$PASS" "$RESTORE_IMAGE" >/dev/null
 ready=0
 for _ in $(seq 1 60); do
   if docker exec "$CONTAINER" pg_isready -U postgres -d postgres >/dev/null 2>&1; then ready=1; break; fi
@@ -146,7 +152,9 @@ echo "Data Centre infrastructure, configured media lifecycle and Federation data
 echo "Backend product PostgreSQL is restored separately by the Backend repository's self-hosted restore drill."
 echo "B2/R2 media object bytes and external identity-evidence documents still require provider-backed backup and restore drills."
  "$STAGE/metadata.txt" || { echo "Local video media file count is missing" >&2; exit 1; }
-grep -Eq '^local_video_media_bytes=[0-9]+docker run -d --name "$CONTAINER" --network none -e "POSTGRES_PASSWORD=$PASS" "$RESTORE_IMAGE" >/dev/null
+grep -Eq '^local_video_media_bytes=[0-9]+
+# Restore into a network-isolated disposable database. No public port is bound.
+docker run -d --name "$CONTAINER" --network none -e "POSTGRES_PASSWORD=$PASS" "$RESTORE_IMAGE" >/dev/null
 ready=0
 for _ in $(seq 1 60); do
   if docker exec "$CONTAINER" pg_isready -U postgres -d postgres >/dev/null 2>&1; then ready=1; break; fi
