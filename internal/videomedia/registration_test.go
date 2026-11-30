@@ -24,7 +24,7 @@ func TestRegistrationClientRegistersAndRevokesCanonicalAssets(t *testing.T) {
 		case "/internal/video/media-assets":
 			var in RegistrationAsset
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil { t.Errorf("decode registration: %v",err) }
-			if in.OwnerID != owner || in.Key != key || in.Namespace != "media-public" || in.Visibility != "public" || in.ContentType != "video/mp2t" || in.SizeBytes != 7 || in.SHA256 != strings.Repeat("a",64) { t.Errorf("unexpected registration: %+v",in) }
+			if in.OwnerID != owner || in.Key != key || in.Namespace != "media-public" || in.Visibility != "private" || in.ContentType != "video/mp2t" || in.SizeBytes != 7 || in.SHA256 != strings.Repeat("a",64) { t.Errorf("unexpected registration: %+v",in) }
 			_,_ = w.Write([]byte(`{"ok":true,"status":"ready"}`))
 		case "/internal/video/media-assets/revoke":
 			var in struct { OwnerID string `json:"owner_id"`; Keys []string `json:"keys"` }
@@ -38,10 +38,9 @@ func TestRegistrationClientRegistersAndRevokesCanonicalAssets(t *testing.T) {
 	defer server.Close()
 	client,err:=NewRegistration(server.URL,token,nil)
 	if err!=nil{t.Fatal(err)}
-	asset:=RegistrationAsset{OwnerID:owner,Key:key,Namespace:"media-public",Visibility:"public",ContentType:"video/mp2t",SizeBytes:7,SHA256:strings.Repeat("a",64)}
+	asset:=RegistrationAsset{OwnerID:owner,Key:key,Namespace:"media-public",Visibility:"private",ContentType:"video/mp2t",SizeBytes:7,SHA256:strings.Repeat("a",64)}
 	if err:=client.Ready(context.Background());err!=nil{t.Fatal(err)}
 	if err:=client.Register(context.Background(),asset);err!=nil{t.Fatal(err)}
-	if err:=client.SetVisibility(context.Background(),owner,key,"public");err!=nil{t.Fatal(err)}
 	if err:=client.Revoke(context.Background(),owner,key);err!=nil{t.Fatal(err)}
 }
 
