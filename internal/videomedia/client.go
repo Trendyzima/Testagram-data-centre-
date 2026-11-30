@@ -255,7 +255,7 @@ func (c *Client) DeleteAndWait(ctx context.Context, requester, owner, namespace,
 
 func privateServiceHost(host string) bool {
 	host = strings.ToLower(strings.TrimSpace(host))
-	return host == "media" || host == "localhost" || strings.HasSuffix(host, ".internal") || privateHost(host)
+	return host == "media" || host == "api" || host == "localhost" || strings.HasSuffix(host, ".internal") || privateHost(host)
 }
 
 func (c *Client) Ready(ctx context.Context) error {
