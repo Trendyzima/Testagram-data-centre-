@@ -630,3 +630,18 @@ func TestDisabledIdentityEvidenceStoresAreNotSelected(t *testing.T) {
 		t.Fatalf("disabled identity namespace selected storage: primary=%q replica=%q", primary.bucket, replica.bucket)
 	}
 }
+
+func TestValidateB2ApplicationKeyIDRejectsAccountIDAndMalformedValues(t *testing.T) {
+	if err := validateB2ApplicationKeyID(strings.Repeat("A", 25)); err != nil {
+		t.Fatalf("valid 25-character application key ID rejected: %v", err)
+	}
+	for _, value := range []string{
+		strings.Repeat("A", 12),
+		strings.Repeat("A", 24) + "-",
+		strings.Repeat("A", 26),
+	} {
+		if err := validateB2ApplicationKeyID(value); err == nil {
+			t.Fatalf("accepted invalid Backblaze B2 application key ID of length %d", len(value))
+		}
+	}
+}
