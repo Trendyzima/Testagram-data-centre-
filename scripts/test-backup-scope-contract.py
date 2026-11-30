@@ -38,6 +38,7 @@ class BackupScopeContract(unittest.TestCase):
             "federation_database_included=true",
             "neon_database_required=false",
             "media_bytes_included=false",
+            "provider_media_bytes_included=false",
             "local_video_media_included=true",
             "local_video_media_files=",
             "local_video_media_bytes=",
