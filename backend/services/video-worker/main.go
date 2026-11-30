@@ -55,7 +55,6 @@ func main() {
 	}
 	defer db.Close()
 	root := env("VIDEO_MEDIA_ROOT", "/media")
-	cleanupStaleTempSources()
 	var mediaClient *videomedia.Client
 	var registrationClient *videomedia.RegistrationClient
 	if enabled, parseErr := strconv.ParseBool(env("VIDEO_DURABLE_MEDIA_ENABLED", "false")); parseErr != nil { log.Fatal("VIDEO_DURABLE_MEDIA_ENABLED must be true or false") } else if enabled {
@@ -161,11 +160,11 @@ func runOneWithServices(ctx context.Context, db *pgxpool.Pool, root string, medi
 		}
 	}
 	if workErr == nil && media != nil {
-		generatedVisibility := "public"
-		if j.Namespace == "media-private" { generatedVisibility = "private" }
-		// Video renditions share the durable media namespace so publication can
-		// change Backend visibility without moving immutable B2/R2 objects.
-		workErr = persistGeneratedAssets(ctx, db, media, registration, root, j.VideoID, j.OwnerID, "media-public", generatedVisibility, j.Kind)
+		// Processing is never publication. Register every generated object as
+		// private, regardless of the creator's requested visibility. The
+		// authenticated Backend publish transaction is the only authority that
+		// may promote the complete rendition set after moderation/state checks.
+		workErr = persistGeneratedAssets(ctx, db, media, registration, root, j.VideoID, j.OwnerID, "media-public", generatedAssetVisibility(), j.Kind)
 	}
 	if workErr != nil {
 		_, _ = db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$2,lease_until=null,updated_at=now() where id=$1`, j.ID, workErr.Error())
@@ -390,14 +389,6 @@ func mustEnv(k string) string {
 	return v
 }
 
-func cleanupStaleTempSources() {
-	paths, err := filepath.Glob(filepath.Join(os.TempDir(), "testagram-video-original-*"))
-	if err != nil { log.Printf("list stale video source files: %v", err); return }
-	for _, path := range paths {
-		if err := os.Remove(path); err != nil { log.Printf("remove stale video source %s: %v", filepath.Base(path), err) }
-	}
-}
-
 func reconcileOrphanedDurableAssets(ctx context.Context, db *pgxpool.Pool) error {
 	_, err := db.Exec(ctx, `
 		insert into testagram_video.video_media_cleanup_jobs(video_id,status,attempts,available_at)
@@ -434,6 +425,8 @@ func startVideoJobHeartbeat(parent context.Context, db *pgxpool.Pool, jobID stri
 	}()
 	return func() { cancel(); <-done }
 }
+
+func generatedAssetVisibility() string { return "private" }
 
 func durableGeneratedAssetGate(durableMediaEnabled bool, kind string) error {
 	if !durableMediaEnabled { return nil }
