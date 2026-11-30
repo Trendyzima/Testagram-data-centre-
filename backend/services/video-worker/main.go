@@ -9,6 +9,8 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"strings"
+	"strconv"
 	"path/filepath"
 	"time"
 )
@@ -18,6 +20,10 @@ type job struct {
 	VideoID string
 	Kind    string
 	Source  string
+	OwnerID string
+	Namespace string
+	SourceSHA string
+	SourceSize int64
 }
 
 func main() {
@@ -35,8 +41,13 @@ func main() {
 	}
 	defer db.Close()
 	root := env("VIDEO_MEDIA_ROOT", "/media")
+	var mediaClient *videomedia.Client
+	if enabled, parseErr := strconv.ParseBool(env("VIDEO_DURABLE_MEDIA_ENABLED", "false")); parseErr != nil { log.Fatal("VIDEO_DURABLE_MEDIA_ENABLED must be true or false") } else if enabled {
+		mediaClient, err = videomedia.New(mustEnv("VIDEO_MEDIA_API_URL"), mustEnv("VIDEO_MEDIA_INTERNAL_TOKEN"), nil)
+		if err != nil { log.Fatal(err) }
+	}
 	for {
-		worked, cleanupErr := runOneMediaCleanup(context.Background(), db, root)
+		worked, cleanupErr := runOneMediaCleanupWithMedia(context.Background(), db, root, mediaClient)
 		if cleanupErr != nil {
 			log.Printf("video media cleanup: %v", cleanupErr)
 			time.Sleep(3 * time.Second)
@@ -45,7 +56,7 @@ func main() {
 		if worked {
 			continue
 		}
-		if err := runOne(context.Background(), db, root); err != nil {
+		if err := runOneWithMedia(context.Background(), db, root, mediaClient); err != nil {
 			log.Printf("video job: %v", err)
 			time.Sleep(3 * time.Second)
 		} else {
@@ -54,7 +65,9 @@ func main() {
 	}
 }
 
-func runOne(ctx context.Context, db *pgxpool.Pool, root string) error {
+func runOne(ctx context.Context, db *pgxpool.Pool, root string) error { return runOneWithMedia(ctx, db, root, nil) }
+
+func runOneWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *videomedia.Client) error {
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return err
@@ -75,7 +88,7 @@ func runOne(ctx context.Context, db *pgxpool.Pool, root string) error {
   update testagram_video.video_jobs q
   set status='running',attempts=q.attempts+1,lease_until=now()+interval '15 minutes',updated_at=now()
   from picked where q.id=picked.id
-  returning q.id,q.video_id,q.kind,(select original_object_key from testagram_video.videos v where v.id=q.video_id)`).Scan(&j.ID, &j.VideoID, &j.Kind, &j.Source)
+  returning q.id,q.video_id,q.kind,(select original_object_key from testagram_video.videos v where v.id=q.video_id),(select owner_id::text from testagram_video.videos v where v.id=q.video_id),(select case when visibility='private' then 'media-private' else 'media-public' end from testagram_video.videos v where v.id=q.video_id),(select coalesce(original_sha256,'') from testagram_video.videos v where v.id=q.video_id),(select original_size_bytes from testagram_video.videos v where v.id=q.video_id)`).Scan(&j.ID, &j.VideoID, &j.Kind, &j.Source, &j.OwnerID, &j.Namespace, &j.SourceSHA, &j.SourceSize)
 	if err == pgx.ErrNoRows {
 		return nil
 	}
@@ -86,14 +99,27 @@ func runOne(ctx context.Context, db *pgxpool.Pool, root string) error {
 		return err
 	}
 
+	sourcePath := filepath.Join(root, j.Source)
+	if strings.HasPrefix(j.Source, "users/") {
+		if media == nil { return fmt.Errorf("durable source %s requires VIDEO_DURABLE_MEDIA_ENABLED", j.VideoID) }
+		tmpDir := filepath.Join(root, "tmp")
+		if err := os.MkdirAll(tmpDir, 0700); err != nil { return err }
+		tmp, err := os.CreateTemp(tmpDir, "video-original-*")
+		if err != nil { return err }
+		tmpPath := tmp.Name()
+		n, digest, downloadErr := media.Download(ctx, j.OwnerID, j.OwnerID, j.Namespace, j.Source, tmp)
+		closeErr := tmp.Close()
+		if downloadErr != nil { _ = os.Remove(tmpPath); return fmt.Errorf("download durable video original: %w", downloadErr) }
+		if closeErr != nil { _ = os.Remove(tmpPath); return closeErr }
+		if n != j.SourceSize || digest != j.SourceSHA { _ = os.Remove(tmpPath); return fmt.Errorf("durable original checksum/size mismatch: got %d/%s want %d/%s", n, digest, j.SourceSize, j.SourceSHA) }
+		defer os.Remove(tmpPath)
+		sourcePath = tmpPath
+	}
 	var workErr error
 	switch j.Kind {
-	case "poster":
-		workErr = poster(root, j.VideoID, filepath.Join(root, j.Source))
-	case "transcode":
-		workErr = transcode(root, j.VideoID, filepath.Join(root, j.Source))
-	default:
-		workErr = fmt.Errorf("unknown job %s", j.Kind)
+	case "poster": workErr = poster(root, j.VideoID, sourcePath)
+	case "transcode": workErr = transcode(root, j.VideoID, sourcePath)
+	default: workErr = fmt.Errorf("unknown job %s", j.Kind)
 	}
 	if workErr != nil {
 		_, _ = db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$2,lease_until=null,updated_at=now() where id=$1`, j.ID, workErr.Error())
@@ -121,7 +147,9 @@ func runOne(ctx context.Context, db *pgxpool.Pool, root string) error {
 // runOneMediaCleanup claims one durable deletion intent. The outbox row is
 // independent of the videos table, so a process crash after metadata deletion
 // cannot lose the media cleanup request.
-func runOneMediaCleanup(ctx context.Context, db *pgxpool.Pool, root string) (bool, error) {
+func runOneMediaCleanup(ctx context.Context, db *pgxpool.Pool, root string) (bool, error) { return runOneMediaCleanupWithMedia(ctx, db, root, nil) }
+
+func runOneMediaCleanupWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *videomedia.Client) (bool, error) {
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -156,15 +184,28 @@ func runOneMediaCleanup(ctx context.Context, db *pgxpool.Pool, root string) (boo
 		return false, err
 	}
 
-	if err := videomedia.Remove(root, videoID); err != nil {
+	var removeErr error
+	if media != nil {
+		rows, queryErr := db.Query(ctx, "select owner_id::text,namespace,object_key from testagram_video.video_media_assets where video_id=$1", videoID)
+		if queryErr != nil { removeErr = queryErr } else {
+			type asset struct { owner, namespace, key string }
+			assets := make([]asset, 0)
+			for rows.Next() { var a asset; if scanErr := rows.Scan(&a.owner,&a.namespace,&a.key); scanErr != nil { removeErr = scanErr; break }; assets = append(assets,a) }
+			if rows.Err() != nil && removeErr == nil { removeErr = rows.Err() }; rows.Close()
+			for _, a := range assets { if removeErr != nil { break }; if err := media.DeleteAndWait(ctx,a.owner,a.owner,a.namespace,a.key); err != nil { removeErr = fmt.Errorf("delete durable asset %s: %w",a.key,err) } }
+			if removeErr == nil { _, removeErr = db.Exec(ctx,"delete from testagram_video.video_media_assets where video_id=$1",videoID) }
+		}
+	}
+	if localErr := videomedia.Remove(root, videoID); localErr != nil && removeErr == nil { removeErr = localErr }
+	if removeErr != nil {
 		_, updateErr := db.Exec(ctx, `update testagram_video.video_media_cleanup_jobs
 			set status=case when attempts>=5 then 'failed' else 'pending' end,
 			available_at=now()+interval '30 seconds',lease_until=null,last_error=left($2,2000),updated_at=now()
-			where video_id=$1`, videoID, err.Error())
+			where video_id=$1`, videoID, removeErr.Error())
 		if updateErr != nil {
 			return true, fmt.Errorf("remove video %s media: %v; persist retry state: %w", videoID, err, updateErr)
 		}
-		return true, fmt.Errorf("remove video %s media (attempt %d): %w", videoID, attempts, err)
+		return true, fmt.Errorf("remove video %s media (attempt %d): %w", videoID, attempts, removeErr)
 	}
 	if _, err := db.Exec(ctx, `update testagram_video.video_media_cleanup_jobs
 		set status='done',lease_until=null,last_error=null,updated_at=now() where video_id=$1`, videoID); err != nil {
