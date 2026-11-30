@@ -208,9 +208,82 @@ func (s *server) subscriptions(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, http.StatusOK, map[string]any{"items": items})
 }
 
+func (s *server) publicChannel(w http.ResponseWriter, r *http.Request, channelID string) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	channelID = strings.TrimSpace(channelID)
+	if !validVideoUUID(channelID) {
+		http.Error(w, "invalid channel ID", http.StatusBadRequest)
+		return
+	}
+	type channel struct {
+		ID string `json:"id"`
+		Handle string `json:"handle"`
+		Name string `json:"name"`
+		Description string `json:"description"`
+		Subscribers int64 `json:"subscriber_count"`
+		VideoCount int64 `json:"video_count"`
+		Videos []map[string]any `json:"videos"`
+	}
+	var result channel
+	err := s.db.QueryRow(r.Context(), `
+		select c.id::text,c.handle,c.name,c.description,c.subscriber_count,
+		       (select count(*) from testagram_video.videos v where v.channel_id=c.id and v.visibility='public' and v.status='ready')
+		from testagram_video.channels c where c.id=$1
+	`, channelID).Scan(&result.ID, &result.Handle, &result.Name, &result.Description, &result.Subscribers, &result.VideoCount)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "channel temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	rows, err := s.db.Query(r.Context(), `
+		select id::text,title,description,duration_ms,width,height,view_count,like_count,comment_count,published_at
+		from testagram_video.videos
+		where channel_id=$1 and visibility='public' and status='ready'
+		order by published_at desc nulls last,created_at desc
+		limit 50
+	`, channelID)
+	if err != nil {
+		http.Error(w, "channel videos temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	defer rows.Close()
+	result.Videos = make([]map[string]any, 0, 50)
+	for rows.Next() {
+		var id, title, description string
+		var durationMS, views, likes, comments int64
+		var width, height int
+		var publishedAt *time.Time
+		if err := rows.Scan(&id, &title, &description, &durationMS, &width, &height, &views, &likes, &comments, &publishedAt); err != nil {
+			http.Error(w, "channel videos temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		result.Videos = append(result.Videos, map[string]any{
+			"id": id, "title": title, "description": description, "duration_ms": durationMS,
+			"width": width, "height": height, "views": views, "likes": likes, "comments": comments,
+			"published_at": publishedAt, "poster_url": "/api/video/uploads/" + id + "/poster",
+		})
+	}
+	if err := rows.Err(); err != nil {
+		http.Error(w, "channel videos temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	jsonOut(w, http.StatusOK, result)
+}
+
 func (s *server) channelRoute(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, "/v1/channels/")
 	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) == 1 && parts[0] != "" {
+		s.publicChannel(w, r, parts[0])
+		return
+	}
 	if len(parts) != 2 || parts[1] != "subscribe" {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
