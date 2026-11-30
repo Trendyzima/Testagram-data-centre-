@@ -147,10 +147,20 @@ func (c *Client) WaitProtected(ctx context.Context, owner, namespace, key string
 	for {
 		state, err := c.Status(ctx, owner, namespace, key)
 		if err != nil { return fmt.Errorf("read generated media protection status: %w", err) }
-		if state.SizeBytes != size || state.SHA256 != digest {
-			return errors.New("existing generated media object does not match expected size and SHA-256")
+		if state.SizeBytes != size {
+			return errors.New("existing generated media object does not match expected size")
 		}
-		if state.Status == "protected" { return nil }
+		if state.Status == "protected" {
+			if state.SHA256 != digest { return errors.New("protected generated media object SHA-256 does not match expected content") }
+			return nil
+		}
+		if state.Status == "upload_pending" && state.SHA256 == "" {
+			var result struct { Status string `json:"status"`; SHA256 string `json:"sha256"` }
+			if err := c.post(ctx, "/verify", verifyRequest{uploadRequest: uploadRequest{OwnerID: owner, Namespace: namespace, Key: key, SizeBytes: size}, SHA256: digest}, &result); err != nil { return fmt.Errorf("recover interrupted generated media upload: %w", err) }
+			if result.SHA256 != digest || result.Status != "replication_pending" && result.Status != "protected" { return errors.New("media service returned an invalid interrupted upload recovery result") }
+			continue
+		}
+		if state.SHA256 != digest { return errors.New("existing generated media object SHA-256 does not match expected content") }
 		if state.Status == "replication_failed" {
 			var result struct { Status string `json:"status"`; SHA256 string `json:"sha256"` }
 			if err := c.post(ctx, "/verify", verifyRequest{uploadRequest: uploadRequest{OwnerID: owner, Namespace: namespace, Key: key, SizeBytes: size}, SHA256: digest}, &result); err != nil { return fmt.Errorf("requeue generated media replication: %w", err) }
