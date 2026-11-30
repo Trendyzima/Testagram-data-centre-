@@ -158,7 +158,11 @@ func runOneWithServices(ctx context.Context, db *pgxpool.Pool, root string, medi
 		}
 	}
 	if workErr == nil && media != nil {
-		workErr = persistGeneratedAssets(ctx, db, media, registration, root, j.VideoID, j.OwnerID, j.Namespace, j.Kind)
+		generatedVisibility := "public"
+		if j.Namespace == "media-private" { generatedVisibility = "private" }
+		// Video renditions share the durable media namespace so publication can
+		// change Backend visibility without moving immutable B2/R2 objects.
+		workErr = persistGeneratedAssets(ctx, db, media, registration, root, j.VideoID, j.OwnerID, "media-public", generatedVisibility, j.Kind)
 	}
 	if workErr != nil {
 		_, _ = db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$2,lease_until=null,updated_at=now() where id=$1`, j.ID, workErr.Error())
@@ -450,7 +454,7 @@ func validateGeneratedOutput(output, kind string) error {
 	return nil
 }
 
-func persistGeneratedAssets(ctx context.Context, db *pgxpool.Pool, media *videomedia.Client, registration *videomedia.RegistrationClient, root, videoID, owner, namespace, kind string) error {
+func persistGeneratedAssets(ctx context.Context, db *pgxpool.Pool, media *videomedia.Client, registration *videomedia.RegistrationClient, root, videoID, owner, namespace, visibility, kind string) error {
 	if media == nil { return nil }
 	if registration == nil { return errors.New("canonical Backend media registration is required for durable video assets") }
 	var output string
@@ -489,7 +493,6 @@ func persistGeneratedAssets(ctx context.Context, db *pgxpool.Pool, media *videom
 		_, err = db.Exec(ctx, `insert into testagram_video.video_media_assets(video_id,owner_id,namespace,role,object_key,content_type,size_bytes,sha256)
 			values($1,$2,$3,$4,$5,$6,$7,$8) on conflict(video_id,role,object_key) do nothing`, videoID, owner, namespace, role, key, contentType, info.Size(), digest)
 		if err != nil { return fmt.Errorf("record protected generated asset %s: %w", role, err) }
-		visibility := "public"; if namespace == "media-private" { visibility = "private" }
 		if err := registration.Register(ctx, videomedia.RegistrationAsset{OwnerID:owner,Key:key,Namespace:namespace,Visibility:visibility,ContentType:contentType,SizeBytes:info.Size(),SHA256:digest}); err != nil { return fmt.Errorf("register generated asset %s with Backend CDN: %w", role, err) }
 		if kind == "poster" {
 			if _, err := db.Exec(ctx, "update testagram_video.videos set poster_object_key=$2,updated_at=now() where id=$1", videoID, key); err != nil { return err }
