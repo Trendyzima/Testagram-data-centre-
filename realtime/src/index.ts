@@ -70,7 +70,7 @@ function b64urlToBytes(value: string): Uint8Array {
   // Reject alternate base64url spellings with non-zero unused pad bits. Without
   // this round-trip check, changing the final token character can decode to the
   // same signature bytes and make a tampered ticket appear unchanged.
-  const canonical = btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  const canonical = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
   if (canonical !== value) throw new Error("non-canonical base64url");
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
