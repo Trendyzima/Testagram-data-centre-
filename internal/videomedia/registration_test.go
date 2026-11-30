@@ -27,10 +27,10 @@ func TestRegistrationClientRegistersAndRevokesCanonicalAssets(t *testing.T) {
 			if in.OwnerID != owner || in.Key != key || in.Namespace != "media-public" || in.Visibility != "public" || in.ContentType != "video/mp2t" || in.SizeBytes != 7 || in.SHA256 != strings.Repeat("a",64) { t.Errorf("unexpected registration: %+v",in) }
 			_,_ = w.Write([]byte(`{"ok":true,"status":"ready"}`))
 		case "/internal/video/media-assets/revoke":
-			var in map[string]string
+			var in struct { OwnerID string `json:"owner_id"`; Keys []string `json:"keys"` }
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil { t.Errorf("decode revoke: %v",err) }
-			if in["owner_id"] != owner || in["key"] != key { t.Errorf("unexpected revoke: %+v",in) }
-			_,_ = w.Write([]byte(`{"ok":true,"status":"deleted"}`))
+			if in.OwnerID != owner || len(in.Keys) != 1 || in.Keys[0] != key { t.Errorf("unexpected revoke: %+v",in) }
+			_,_ = w.Write([]byte(`{"ok":true,"status":"deleted","assets":1}`))
 		case "/internal/video/media-assets/visibility":
 			var in struct { OwnerID string `json:"owner_id"`; Keys []string `json:"keys"`; Visibility string `json:"visibility"` }
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil { t.Errorf("decode visibility: %v",err) }
