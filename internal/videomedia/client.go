@@ -172,7 +172,7 @@ func (c *Client) request(ctx context.Context,method,path string,body io.Reader,e
 }
 func validProviderURL(raw string)bool{
 	u,err:=url.Parse(raw);if err!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.Fragment!=""{return false}
-	if p:=u.Port();p!=""&&p!="443"{return false};return true
+	if p:=u.Port();p!=""&&p!="443"&&!privateHost(u.Hostname()){return false};return true
 }
 func validObject(owner,namespace,key,contentType string,size int64)error{
 	if len(owner)!=36||namespace!="media-public"&&namespace!="media-private"||size<1||size>5<<30{return errors.New("invalid durable video media identity or size")}
