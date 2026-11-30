@@ -92,9 +92,18 @@ func (c *RegistrationClient) PromoteAssets(ctx context.Context, owner string, ke
 }
 
 func (c *RegistrationClient) Revoke(ctx context.Context, owner, key string) error {
-	var result struct { OK bool `json:"ok"`; Status string `json:"status"` }
-	if err := c.post(ctx, "/internal/video/media-assets/revoke", map[string]string{"owner_id":owner,"key":key}, &result); err != nil { return fmt.Errorf("revoke canonical CDN media asset: %w",err) }
-	if !result.OK || result.Status != "deleted" { return errors.New("Backend returned an invalid canonical media revocation result") }
+	return c.RevokeAssets(ctx, owner, []string{key})
+}
+
+func (c *RegistrationClient) RevokeAssets(ctx context.Context, owner string, keys []string) error {
+	var result struct {
+		OK bool `json:"ok"`
+		Status string `json:"status"`
+		Assets int `json:"assets"`
+	}
+	in := map[string]any{"owner_id":owner,"keys":keys}
+	if err := c.post(ctx, "/internal/video/media-assets/revoke", in, &result); err != nil { return fmt.Errorf("revoke canonical CDN media assets: %w",err) }
+	if !result.OK || result.Status != "deleted" || result.Assets != len(keys) { return errors.New("Backend returned an invalid canonical media revocation result") }
 	return nil
 }
 
