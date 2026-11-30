@@ -44,10 +44,10 @@ func TestHealthcheckRequiresDatabaseURL(t *testing.T) {
 	}
 }
 
-func TestDurableGeneratedAssetGateFailsClosedUntilPosterAndHLSAreDurable(t *testing.T) {
+func TestDurableGeneratedAssetGateAllowsImplementedGeneratedAssets(t *testing.T) {
 	for _, kind := range []string{"poster", "transcode"} {
-		if err := durableGeneratedAssetGate(true, kind); err == nil {
-			t.Fatalf("durable %s job must not complete while generated assets remain local-only", kind)
+		if err := durableGeneratedAssetGate(true, kind); err != nil {
+			t.Fatalf("durable %s job should be accepted after generated asset persistence: %v", kind, err)
 		}
 		if err := durableGeneratedAssetGate(false, kind); err != nil {
 			t.Fatalf("legacy local %s job should remain available: %v", kind, err)
