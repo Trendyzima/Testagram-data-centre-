@@ -70,7 +70,7 @@ function b64urlToBytes(value: string): Uint8Array {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-function isAllowedOrigin(origin: string | null, configuredOrigins: string | undefined): boolean {
+export function isAllowedOrigin(origin: string | null, configuredOrigins: string | undefined): boolean {
   // Native clients may omit Origin. Browser clients must match one exact origin.
   if (origin == null || origin === "") return true;
   if (origin === "null" || !configuredOrigins) return false;
