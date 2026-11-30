@@ -887,7 +887,13 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request, id string) {
 		hasPoster,hasMaster := false,false
 		for _,a := range assets { if a.owner != owner { http.Error(w,"video media ownership mismatch",http.StatusConflict); return }; if a.role=="poster" { hasPoster=true }; if a.role=="hls:master.m3u8" { hasMaster=true } }
 		if !hasPoster || !hasMaster { http.Error(w,"durable video renditions are incomplete",http.StatusConflict); return }
-		for _,a := range assets { if err := s.registration.SetVisibility(r.Context(),a.owner,a.key,"public"); err != nil { log.Printf("video CDN publication %s: %v",a.key,err); http.Error(w,"video CDN publication unavailable",http.StatusServiceUnavailable); return } }
+		keys := make([]string, 0, len(assets))
+		for _, a := range assets { keys = append(keys, a.key) }
+		if err := s.registration.PromoteAssets(r.Context(), owner, keys, "public"); err != nil {
+			log.Printf("video CDN publication %s: %v", id, err)
+			http.Error(w, "video CDN publication unavailable", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	if _, err := s.db.Exec(r.Context(), "update testagram_video.videos set visibility='public',published_at=now(),updated_at=now() where id=$1", id); err != nil {
 		http.Error(w, "publish failed", 500)
