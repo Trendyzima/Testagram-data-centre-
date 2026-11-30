@@ -77,7 +77,7 @@ func (c *RegistrationClient) Register(ctx context.Context, asset RegistrationAss
 
 func (c *RegistrationClient) PublishAssets(ctx context.Context, owner string, keys []string, userToken string) error {
 	userToken = strings.TrimSpace(userToken)
-	if len(userToken) < 8 || len(userToken) > 4096 || strings.ContainsAny(userToken, "\\r\\n") {
+	if len(userToken) < 8 || len(userToken) > 4096 || strings.ContainsAny(userToken, "\r\n") {
 		return errors.New("a valid authenticated creator session is required for media publication")
 	}
 	if len(keys) == 0 || len(keys) > 10000 {
