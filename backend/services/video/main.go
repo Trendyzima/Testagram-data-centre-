@@ -482,6 +482,7 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 		result, uploadErr := s.media.Upload(r.Context(), user, mediaNamespace, objectKey, contentType, file, hdr.Size)
 		if uploadErr != nil {
 			log.Printf("durable original upload %s: %v", videoID, uploadErr)
+			if cleanupErr := s.media.Delete(r.Context(), user, user, mediaNamespace, objectKey); cleanupErr != nil { log.Printf("cleanup ambiguous durable upload %s: %v", videoID, cleanupErr) }
 			s.failVideoUpload(r.Context(), reservationID, videoID, "durable original upload or replica verification failed")
 			reservationFinalized = true
 			http.Error(w, "durable media storage is unavailable", http.StatusServiceUnavailable)
