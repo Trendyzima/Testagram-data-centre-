@@ -85,6 +85,11 @@ func main() {
 	if err := os.MkdirAll(mediaDir, 0750); err != nil {
 		log.Fatal(err)
 	}
+	srv := &http.Server{Addr: env("VIDEO_ADDR", ":8790"), Handler: securityHeaders(s.routes()), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Hour, WriteTimeout: 2 * time.Hour, IdleTimeout: 120 * time.Second}
+	log.Fatal(srv.ListenAndServe())
+}
+
+func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.health)
 	mux.HandleFunc("/readyz", s.ready)
@@ -94,8 +99,7 @@ func main() {
 	mux.HandleFunc("/v1/feed", s.feed)
 	mux.HandleFunc("/v1/videos", s.videos)
 	mux.HandleFunc("/v1/videos/", s.videoRoute)
-	srv := &http.Server{Addr: env("VIDEO_ADDR", ":8790"), Handler: securityHeaders(mux), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Hour, WriteTimeout: 2 * time.Hour, IdleTimeout: 120 * time.Second}
-	log.Fatal(srv.ListenAndServe())
+	return mux
 }
 
 func (s *server) health(w http.ResponseWriter, r *http.Request) {
