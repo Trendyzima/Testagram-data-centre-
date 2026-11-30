@@ -249,7 +249,7 @@ func (s *server) channelRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		if ownerID == user {
+		if !canSubscribeToVideoChannel(ownerID, user) {
 			http.Error(w, "creators cannot subscribe to their own channel", http.StatusConflict)
 			return
 		}
@@ -273,6 +273,10 @@ func (s *server) channelRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonOut(w, http.StatusOK, map[string]bool{"subscribed": r.Method == http.MethodPost})
 }
+func canSubscribeToVideoChannel(channelOwnerID, subscriberID string) bool {
+	return strings.TrimSpace(channelOwnerID) != "" && strings.TrimSpace(subscriberID) != "" && channelOwnerID != subscriberID
+}
+
 func validVideoUUID(value string) bool {
 	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
 		return false
