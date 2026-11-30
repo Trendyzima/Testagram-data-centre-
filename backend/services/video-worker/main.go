@@ -137,14 +137,14 @@ func runOneWithMedia(ctx context.Context, db *pgxpool.Pool, root string, media *
 		}
 	}
 	if workErr == nil {
+		workErr = durableGeneratedAssetGate(media != nil, j.Kind)
+	}
+	if workErr == nil {
 		switch j.Kind {
 		case "poster": workErr = poster(root, j.VideoID, sourcePath)
 		case "transcode": workErr = transcode(root, j.VideoID, sourcePath)
 		default: workErr = fmt.Errorf("unknown job %s", j.Kind)
 		}
-	}
-	if workErr == nil && media != nil && j.Kind == "transcode" {
-		workErr = errors.New("durable HLS rendition upload is not implemented; refusing to mark this video ready")
 	}
 	if workErr != nil {
 		_, _ = db.Exec(ctx, `update testagram_video.video_jobs set status=case when attempts>=3 then 'failed' else 'queued' end,available_at=now()+interval '30 seconds',last_error=$2,lease_until=null,updated_at=now() where id=$1`, j.ID, workErr.Error())
@@ -374,4 +374,16 @@ func startVideoJobHeartbeat(parent context.Context, db *pgxpool.Pool, jobID stri
 		}
 	}()
 	return func() { cancel(); <-done }
+}
+
+func durableGeneratedAssetGate(durableMediaEnabled bool, kind string) error {
+	if !durableMediaEnabled {
+		return nil
+	}
+	switch kind {
+	case "poster", "transcode":
+		return fmt.Errorf("durable %s upload is not implemented; refusing to complete generated-asset job", kind)
+	default:
+		return fmt.Errorf("unknown video job %s", kind)
+	}
 }
