@@ -213,6 +213,7 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 		Likes       int64      `json:"likes"`
 		Comments    int64      `json:"comments"`
 		PublishedAt *time.Time `json:"published_at"`
+		PosterURL string `json:"poster_url"`
 	}
 	out := make([]item, 0, 50)
 	for rows.Next() {
@@ -221,6 +222,7 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "feed failed", 500)
 			return
 		}
+		v.PosterURL = "/v1/videos/" + v.ID + "/poster"
 		out = append(out, v)
 	}
 	if err := rows.Err(); err != nil {
