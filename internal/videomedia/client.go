@@ -214,3 +214,10 @@ func privateServiceHost(host string) bool {
 	host = strings.ToLower(strings.TrimSpace(host))
 	return host == "media" || host == "localhost" || strings.HasSuffix(host, ".internal") || privateHost(host)
 }
+
+func (c *Client) Ready(ctx context.Context) error {
+	var result struct { Status string `json:"status"`; Namespace string `json:"namespace"` }
+	if err := c.request(ctx,http.MethodGet,"/readyz",nil,nil,&result); err != nil { return err }
+	if result.Status != "ready" || result.Namespace != "media" { return errors.New("Data Centre media readiness returned an invalid state") }
+	return nil
+}
