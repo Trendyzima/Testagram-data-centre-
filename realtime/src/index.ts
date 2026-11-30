@@ -67,6 +67,11 @@ function b64urlToBytes(value: string): Uint8Array {
   if (!value || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("invalid base64url");
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4);
   const binary = atob(padded);
+  // Reject alternate base64url spellings with non-zero unused pad bits. Without
+  // this round-trip check, changing the final token character can decode to the
+  // same signature bytes and make a tampered ticket appear unchanged.
+  const canonical = btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  if (canonical !== value) throw new Error("non-canonical base64url");
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
