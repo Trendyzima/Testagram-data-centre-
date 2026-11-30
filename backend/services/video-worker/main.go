@@ -55,7 +55,7 @@ func main() {
 	}
 	lastOrphanReconcile := time.Time{}
 	for {
-		if mediaClient != nil && time.Since(lastOrphanReconcile) >= time.Minute {
+		if time.Since(lastOrphanReconcile) >= time.Minute {
 			if err := reconcileOrphanedDurableAssets(context.Background(), db); err != nil { log.Printf("video durable orphan reconciliation: %v", err) }
 			lastOrphanReconcile = time.Now()
 		}
