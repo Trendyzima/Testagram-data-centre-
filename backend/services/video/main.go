@@ -452,83 +452,10 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	objectKey := ""
+	mediaNamespace := ""
+	mediaContentType := ""
 	var copied int64
 	var originalSHA string
-	if s.media != nil {
-		contentType := strings.TrimSpace(strings.Split(hdr.Header.Get("Content-Type"), ";")[0])
-		if contentType == "" || contentType == "application/octet-stream" {
-			switch strings.ToLower(filepath.Ext(hdr.Filename)) {
-			case ".mp4", ".mov": contentType = "video/mp4"
-			case ".webm": contentType = "video/webm"
-			}
-		}
-		if contentType != "video/mp4" && contentType != "video/webm" {
-			s.failVideoUpload(r.Context(), reservationID, videoID, "unsupported durable video content type")
-			reservationFinalized = true
-			http.Error(w, "durable video uploads support MP4 and WebM", http.StatusUnsupportedMediaType)
-			return
-		}
-		namespace := videoMediaNamespace(visibility)
-		objectKey = "users/" + user + "/" + strings.ReplaceAll(videoID, "-", "")
-		result, uploadErr := s.media.Upload(r.Context(), user, namespace, objectKey, contentType, file, hdr.Size)
-		if uploadErr != nil {
-			log.Printf("durable original upload %s: %v", videoID, uploadErr)
-			s.failVideoUpload(r.Context(), reservationID, videoID, "durable original upload or replica verification failed")
-			reservationFinalized = true
-			http.Error(w, "durable media storage is unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		copied, originalSHA = result.Size, result.SHA256
-	} else {
-		ext := safeExt(hdr)
-		dir := filepath.Join(s.mediaDir, "videos", "originals", videoID)
-		if err := os.MkdirAll(dir, 0750); err != nil {
-			s.failVideoUpload(r.Context(), reservationID, videoID, "storage unavailable")
-			reservationFinalized = true
-			http.Error(w, "storage unavailable", 500)
-			return
-		}
-		path := filepath.Join(dir, "source"+ext)
-		dst, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0640)
-		if err != nil {
-			s.failVideoUpload(r.Context(), reservationID, videoID, "storage unavailable")
-			reservationFinalized = true
-			http.Error(w, "storage unavailable", 500)
-			return
-		}
-		copied, copyErr := io.Copy(dst, io.LimitReader(file, (20<<30)+1))
-		closeErr := dst.Close()
-		if copyErr != nil || closeErr != nil || copied != hdr.Size {
-			_ = os.Remove(path)
-			s.failVideoUpload(r.Context(), reservationID, videoID, "upload failed or size mismatch")
-			reservationFinalized = true
-			http.Error(w, "upload failed or size mismatch", 500)
-			return
-		}
-		objectKey = strings.TrimPrefix(path, s.mediaDir+"/")
-	}
-	if err = s.completeVideoUpload(r.Context(), reservationID, videoID, objectKey, copied, originalSHA); err != nil {
-		if s.media != nil { _ = s.media.Delete(r.Context(), user, user, videoMediaNamespace(visibility), objectKey) } else { _ = os.Remove(filepath.Join(s.mediaDir, objectKey)) }
-		s.failVideoUpload(r.Context(), reservationID, videoID, "upload metadata update failed")
-		reservationFinalized = true
-		http.Error(w, "upload metadata update failed", 500)
-		return
-	}
-	if s.media != nil {
-		contentType := strings.TrimSpace(strings.Split(hdr.Header.Get("Content-Type"), ";")[0])
-		if contentType == "" || contentType == "application/octet-stream" {
-			if strings.EqualFold(filepath.Ext(hdr.Filename), ".webm") { contentType = "video/webm" } else { contentType = "video/mp4" }
-		}
-		_, err = s.db.Exec(r.Context(), "insert into testagram_video.video_media_assets(video_id,owner_id,namespace,role,object_key,content_type,size_bytes,sha256) values($1,$2,$3,'original',$4,$5,$6,$7)",
-			videoID, user, videoMediaNamespace(visibility), objectKey, contentType, copied, originalSHA)
-		if err != nil {
-			_ = s.media.Delete(r.Context(), user, user, videoMediaNamespace(visibility), objectKey)
-			s.failVideoUpload(r.Context(), reservationID, videoID, "durable media ledger update failed")
-			reservationFinalized = true
-			http.Error(w, "upload metadata update failed", 500)
-			return
-		}
-	}
 	if _, err = s.db.Exec(r.Context(), "insert into testagram_video.video_jobs(video_id,kind) values($1,'transcode'),($1,'poster')", videoID); err != nil {
 		if s.media != nil { _ = s.media.Delete(r.Context(), user, user, videoMediaNamespace(visibility), objectKey) } else { _ = os.Remove(filepath.Join(s.mediaDir, objectKey)) }
 		s.failVideoUpload(r.Context(), reservationID, videoID, "job creation failed")
@@ -636,7 +563,7 @@ func (s *server) bindVideoUpload(ctx context.Context, reservationID, channelID, 
 	}
 	return id, nil
 }
-func (s *server) completeVideoUpload(ctx context.Context, reservationID, id, key string, size int64, sha string) error {
+func (s *server) completeVideoUpload(ctx context.Context, reservationID, id, key string, size int64, sha, owner, namespace, contentType string) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -651,6 +578,10 @@ func (s *server) completeVideoUpload(ctx context.Context, reservationID, id, key
 	}
 	if tag.RowsAffected() != 1 {
 		return errors.New("active upload reservation was not found")
+	}
+	if sha != "" {
+		if namespace == "" || contentType == "" { return errors.New("durable media metadata is incomplete") }
+		if _, err = tx.Exec(ctx, "insert into testagram_video.video_media_assets(video_id,owner_id,namespace,role,object_key,content_type,size_bytes,sha256) values($1,$2,$3,'original',$4,$5,$6,$7)", id, owner, namespace, key, contentType, size, sha); err != nil { return err }
 	}
 	return tx.Commit(ctx)
 }
