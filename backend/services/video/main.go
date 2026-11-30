@@ -981,6 +981,12 @@ func (s *server) hls(w http.ResponseWriter, r *http.Request, id, file string) {
 		http.NotFound(w, r)
 		return
 	}
+	if s.media != nil && strings.HasSuffix(file, ".ts") {
+		var objectKey string
+		if err := s.db.QueryRow(r.Context(), "select object_key from testagram_video.video_media_assets where video_id=$1 and role=$2", id, "hls:"+file).Scan(&objectKey); err != nil { http.NotFound(w,r); return }
+		http.Redirect(w,r,s.publicCDNBaseURL+"/v1/"+objectKey,http.StatusTemporaryRedirect)
+		return
+	}
 	path := filepath.Join(s.mediaDir, "videos", "hls", id, file)
 	if s.media != nil {
 		var owner, namespace, objectKey, expectedSHA string
@@ -1040,9 +1046,9 @@ func (s *server) hls(w http.ResponseWriter, r *http.Request, id, file string) {
 func (s *server) posterDelivery(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead { w.Header().Set("Allow","GET, HEAD"); http.Error(w,"method not allowed",http.StatusMethodNotAllowed); return }
 	if !s.publicVideoReady(r.Context(),id) { http.NotFound(w,r); return }
-	var key string
-	if err := s.db.QueryRow(r.Context(), "select object_key from testagram_video.video_media_assets where video_id=$1 and role='poster'", id).Scan(&key); err != nil { http.NotFound(w,r); return }
 	if s.media != nil {
+		var key string
+		if err := s.db.QueryRow(r.Context(), "select object_key from testagram_video.video_media_assets where video_id=$1 and role='poster'", id).Scan(&key); err != nil { http.NotFound(w,r); return }
 		if s.publicCDNBaseURL == "" { http.Error(w,"poster CDN unavailable",http.StatusServiceUnavailable); return }
 		http.Redirect(w,r,s.publicCDNBaseURL+"/v1/"+key,http.StatusTemporaryRedirect)
 		return
