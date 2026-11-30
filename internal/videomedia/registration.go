@@ -79,14 +79,28 @@ func (c *RegistrationClient) Revoke(ctx context.Context, owner, key string) erro
 }
 
 func (c *RegistrationClient) RevokeAssets(ctx context.Context, owner string, keys []string) error {
-	var result struct {
-		OK bool `json:"ok"`
-		Status string `json:"status"`
-		Assets int `json:"assets"`
+	if len(keys) == 0 { return nil }
+	if len(keys) > 10000 { return errors.New("video media revocation exceeds the 10000-object safety limit") }
+	// Keep each request comfortably below Backend's bounded JSON body limit.
+	// Backend applies each batch atomically and confirms the exact number revoked.
+	const batchSize = 100
+	for start := 0; start < len(keys); start += batchSize {
+		end := start + batchSize
+		if end > len(keys) { end = len(keys) }
+		batch := keys[start:end]
+		var result struct {
+			OK bool `json:"ok"`
+			Status string `json:"status"`
+			Assets int `json:"assets"`
+		}
+		in := map[string]any{"owner_id":owner,"keys":batch}
+		if err := c.post(ctx, "/internal/video/media-assets/revoke", in, &result); err != nil {
+			return fmt.Errorf("revoke canonical CDN media assets batch %d-%d: %w", start, end, err)
+		}
+		if !result.OK || result.Status != "deleted" || result.Assets != len(batch) {
+			return fmt.Errorf("Backend returned an invalid canonical media revocation result for batch %d-%d", start, end)
+		}
 	}
-	in := map[string]any{"owner_id":owner,"keys":keys}
-	if err := c.post(ctx, "/internal/video/media-assets/revoke", in, &result); err != nil { return fmt.Errorf("revoke canonical CDN media assets: %w",err) }
-	if !result.OK || result.Status != "deleted" || result.Assets != len(keys) { return errors.New("Backend returned an invalid canonical media revocation result") }
 	return nil
 }
 
