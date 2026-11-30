@@ -189,6 +189,30 @@ func TestUploadLimitEnvironment(t *testing.T) {
 }
 
 
+func TestChannelSubscriptionRouteRejectsInvalidAndUnauthenticatedRequests(t *testing.T) {
+	s := &server{}
+	for _, tc := range []struct {
+		name string
+		method string
+		path string
+		want int
+	}{
+		{"invalid channel ID", http.MethodPost, "/v1/channels/not-a-uuid/subscribe", http.StatusBadRequest},
+		{"unsupported method", http.MethodGet, "/v1/channels/00000000-0000-4000-8000-000000000001/subscribe", http.StatusMethodNotAllowed},
+		{"missing native session", http.MethodPost, "/v1/channels/00000000-0000-4000-8000-000000000001/subscribe", http.StatusUnauthorized},
+		{"missing native session on unsubscribe", http.MethodDelete, "/v1/channels/00000000-0000-4000-8000-000000000001/subscribe", http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(tc.method, tc.path, nil)
+			s.channelRoute(recorder, request)
+			if recorder.Code != tc.want {
+				t.Fatalf("subscription route returned %d, want %d: %s", recorder.Code, tc.want, recorder.Body.String())
+			}
+		})
+	}
+}
+
 func TestCreatorVideoReadsRequireNativeAuthentication(t *testing.T) {
 	s := &server{}
 	for _, tc := range []struct {
@@ -361,6 +385,27 @@ func TestVideoViewRejectsInvalidPlaybackSessionBeforeDatabaseAccess(t *testing.T
 		s.videoRoute(recorder, request)
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("session %q returned %d, want %d", session, recorder.Code, http.StatusBadRequest)
+		}
+	}
+}
+
+func TestVideoMediaNamespacePreservesVisibilityBoundary(t *testing.T) {
+	if got := videoMediaNamespace("private"); got != "media-private" { t.Fatalf("private namespace = %q", got) }
+	for _, visibility := range []string{"public", "unlisted"} {
+		if got := videoMediaNamespace(visibility); got != "media-public" { t.Fatalf("%s namespace = %q", visibility, got) }
+	}
+}
+
+func TestDurableVideoSizeAllowedMatchesMediaProviderSinglePutLimit(t *testing.T) {
+	if !durableVideoSizeAllowed(1) {
+		t.Fatal("one-byte durable video should be accepted")
+	}
+	if !durableVideoSizeAllowed(5 << 30) {
+		t.Fatal("provider maximum of 5 GiB should be accepted")
+	}
+	for _, size := range []int64{0, (5 << 30) + 1, 20 << 30} {
+		if durableVideoSizeAllowed(size) {
+			t.Fatalf("durable upload size %d should be rejected until multipart upload is implemented", size)
 		}
 	}
 }
