@@ -145,7 +145,7 @@ export function normalizeSignalFrame(value: unknown, senderID: string): string |
 
   if (message.type === "offer" || message.type === "answer") {
     if (typeof message.sdp !== "string" || message.sdp.length < 1 ||
-        encoder.encode(message.sdp).byteLength > MAX_SDP_BYTES || message.sdp.includes("\\u0000")) return null;
+        encoder.encode(message.sdp).byteLength > MAX_SDP_BYTES || message.sdp.includes(String.fromCharCode(0))) return null;
     return JSON.stringify({ type: message.type, sdp: message.sdp, sender_id: senderID });
   }
 
