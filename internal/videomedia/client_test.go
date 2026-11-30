@@ -30,7 +30,7 @@ func TestUploadRequiresReplicaProtectedChecksumMatch(t *testing.T){
 		switch r.URL.Path{
 		case "/internal/v1/media/upload-url":
 			w.Header().Set("Content-Type","application/json")
-			io.WriteString(w,`{"upload_url":"`+server.URL+`/provider-put","expires_at":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`","max_bytes":4,"primary":"backblaze_b2"}`)
+			io.WriteString(w,`{"intent_id":"test-intent","upload_url":"`+server.URL+`/provider-put","expires_at":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`","max_bytes":4,"primary":"backblaze_b2"}`)
 		case "/provider-put":
 			body,_:=io.ReadAll(r.Body);if string(body)!="test"{t.Errorf("unexpected uploaded bytes %q",body)};w.WriteHeader(http.StatusOK)
 		case "/internal/v1/media/verify":
