@@ -42,6 +42,7 @@ type uploadGrant struct {
 	UploadURL string `json:"upload_url"`
 	ExpiresAt time.Time `json:"expires_at"`
 	MaxBytes int64 `json:"max_bytes"`
+	Primary string `json:"primary"`
 }
 type verifyRequest struct {
 	uploadRequest
@@ -90,7 +91,7 @@ func (c *Client) Upload(ctx context.Context, owner, namespace, key, contentType 
 	in := uploadRequest{OwnerID:owner, Namespace:namespace, Key:key, ContentType:contentType, SizeBytes:size}
 	var grant uploadGrant
 	if err := c.post(ctx, "/upload-url", in, &grant); err != nil { return UploadResult{}, fmt.Errorf("create media upload grant: %w", err) }
-	if !validProviderURL(grant.UploadURL) || grant.MaxBytes != size || !grant.ExpiresAt.After(time.Now()) {
+	if !validProviderURL(grant.UploadURL, grant.Primary) || grant.Primary != "backblaze_b2" || grant.MaxBytes != size || !grant.ExpiresAt.After(time.Now()) {
 		return UploadResult{}, errors.New("media service returned an invalid upload grant")
 	}
 	hash := sha256.New()
@@ -138,7 +139,7 @@ func (c *Client) Status(ctx context.Context, owner, namespace, key string) (medi
 func (c *Client) Download(ctx context.Context, requester, owner, namespace, key string, dst io.Writer) (int64, string, error) {
 	var grant downloadGrant
 	if err:=c.post(ctx,"/download-url",downloadRequest{RequesterID:requester,OwnerID:owner,Namespace:namespace,Key:key,Method:http.MethodGet},&grant);err!=nil{return 0,"",err}
-	if !validProviderURL(grant.URL)||(grant.Provider!="backblaze_b2"&&grant.Provider!="cloudflare_r2"){return 0,"",errors.New("media service returned an invalid provider download grant")}
+	if !validProviderURL(grant.URL,grant.Provider)||(grant.Provider!="backblaze_b2"&&grant.Provider!="cloudflare_r2"){return 0,"",errors.New("media service returned an invalid provider download grant")}
 	req,err:=http.NewRequestWithContext(ctx,http.MethodGet,grant.URL,nil);if err!=nil{return 0,"",err}
 	resp,err:=c.http.Do(req);if err!=nil{return 0,"",err};defer resp.Body.Close()
 	if resp.StatusCode!=http.StatusOK{return 0,"",fmt.Errorf("provider download returned HTTP %d",resp.StatusCode)}
@@ -170,9 +171,16 @@ func (c *Client) request(ctx context.Context,method,path string,body io.Reader,e
 	if out!=nil{if err=json.Unmarshal(data,out);err!=nil{return errors.New("media API returned invalid JSON")}}
 	return nil
 }
-func validProviderURL(raw string)bool{
+func validProviderURL(raw, provider string)bool{
 	u,err:=url.Parse(raw);if err!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.Fragment!=""{return false}
-	if p:=u.Port();p!=""&&p!="443"&&!privateHost(u.Hostname()){return false};return true
+	host:=strings.ToLower(strings.TrimSuffix(u.Hostname(),"."))
+	if p:=u.Port();p!=""&&p!="443"&&!privateHost(host){return false}
+	if privateHost(host){return true}
+	switch provider {
+	case "backblaze_b2": return host=="backblazeb2.com"||strings.HasSuffix(host,".backblazeb2.com")
+	case "cloudflare_r2": return host=="r2.cloudflarestorage.com"||strings.HasSuffix(host,".r2.cloudflarestorage.com")
+	default: return false
+	}
 }
 func validObject(owner,namespace,key,contentType string,size int64)error{
 	if len(owner)!=36||namespace!="media-public"&&namespace!="media-private"||size<1||size>5<<30{return errors.New("invalid durable video media identity or size")}
