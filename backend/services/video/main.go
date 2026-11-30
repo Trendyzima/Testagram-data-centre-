@@ -1061,10 +1061,6 @@ func (s *server) hls(w http.ResponseWriter, r *http.Request, id, file string) {
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "private, no-store")
 	_, _ = w.Write([]byte(strings.Join(lines, "\n")))
-	return
-	if strings.HasSuffix(file, ".ts") { w.Header().Set("Content-Type", "video/mp2t") }
-	w.Header().Set("Cache-Control", "private, max-age=300")
-	http.ServeFile(w, r, path)
 }
 
 func (s *server) posterDelivery(w http.ResponseWriter, r *http.Request, id string) {
