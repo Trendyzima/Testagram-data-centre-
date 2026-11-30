@@ -3,6 +3,7 @@ package videomedia
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,4 +48,27 @@ func TestRegistrationClientRegistersAndRevokesCanonicalAssets(t *testing.T) {
 func TestNewRegistrationRejectsPublicHTTPAndShortToken(t *testing.T) {
 	if _,err:=NewRegistration("http://example.com",strings.Repeat("x",32),nil);err==nil{t.Fatal("public HTTP registration endpoint was accepted")}
 	if _,err:=NewRegistration("http://api:8082","short",nil);err==nil{t.Fatal("short registration token was accepted")}
+}
+
+func TestRevokeAssetsChunksLargeHLSAssetSets(t *testing.T) {
+	owner := "123e4567-e89b-12d3-a456-426614174000"
+	keys := make([]string, 205)
+	for i := range keys { keys[i] = fmt.Sprintf("users/%s/%032x", owner, i+1) }
+	var batches []int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/video/media-assets/revoke" { http.NotFound(w, r); return }
+		var in struct { OwnerID string `json:"owner_id"`; Keys []string `json:"keys"` }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil { t.Errorf("decode revoke batch: %v", err) }
+		if in.OwnerID != owner { t.Errorf("owner = %q", in.OwnerID) }
+		batches = append(batches, len(in.Keys))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"ok":true,"status":"deleted","assets":%d}`, len(in.Keys))
+	}))
+	defer server.Close()
+	client, err := NewRegistration(server.URL, strings.Repeat("v", 32), nil)
+	if err != nil { t.Fatal(err) }
+	if err := client.RevokeAssets(context.Background(), owner, keys); err != nil { t.Fatal(err) }
+	if len(batches) != 3 || batches[0] != 100 || batches[1] != 100 || batches[2] != 5 {
+		t.Fatalf("revocation batch sizes = %v, want [100 100 5]", batches)
+	}
 }
