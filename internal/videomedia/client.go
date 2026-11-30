@@ -71,6 +71,7 @@ func New(baseURL, token string, hc *http.Client) (*Client, error) {
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" {
 		return nil, errors.New("video media API URL must be an absolute HTTP(S) origin")
 	}
+	if u.Scheme == "http" && !privateHost(u.Hostname()) { return nil, errors.New("video media API must use HTTPS outside a private service network") }
 	if len(token) < 32 || strings.ContainsAny(token, "\r\n") {
 		return nil, errors.New("video media service token must contain at least 32 single-line characters")
 	}
