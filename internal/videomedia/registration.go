@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -74,6 +75,6 @@ func (c *RegistrationClient) post(ctx context.Context, path string, in,out any) 
 	req.Header.Set("X-Testagram-Video-Media-Token",c.token)
 	resp,err:=c.http.Do(req);if err!=nil{return err};defer resp.Body.Close()
 	if resp.StatusCode<200||resp.StatusCode>=300{return fmt.Errorf("Backend media registration returned HTTP %d",resp.StatusCode)}
-	if err:=json.NewDecoder(http.MaxBytesReader(nil,resp.Body,16<<10)).Decode(out);err!=nil{return errors.New("Backend media registration returned invalid JSON")}
+	if err:=json.NewDecoder(io.LimitReader(resp.Body,16<<10)).Decode(out);err!=nil{return errors.New("Backend media registration returned invalid JSON")}
 	return nil
 }
