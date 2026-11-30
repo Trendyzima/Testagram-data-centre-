@@ -194,6 +194,26 @@ func runOneWithServices(ctx context.Context, db *pgxpool.Pool, root string, medi
 }
 
 
+// queueVideoMediaCleanup durably schedules cleanup after a terminal processing
+// failure. The unique video_id makes retries idempotent; completed cleanup is
+// never reopened, while a prior failed/pending intent is made immediately due.
+func queueVideoMediaCleanup(ctx context.Context, db *pgxpool.Pool, videoID string) error {
+	if strings.TrimSpace(videoID) == "" {
+		return errors.New("video ID is required for media cleanup")
+	}
+	_, err := db.Exec(ctx, `
+		insert into testagram_video.video_media_cleanup_jobs(video_id)
+		values($1)
+		on conflict(video_id) do update set
+			status=case when testagram_video.video_media_cleanup_jobs.status='done'
+				then 'done' else 'pending' end,
+			attempts=case when testagram_video.video_media_cleanup_jobs.status='done'
+				then testagram_video.video_media_cleanup_jobs.attempts else 0 end,
+			available_at=now(),lease_token=null,lease_until=null,last_error=null,updated_at=now()
+	`, videoID)
+	return err
+}
+
 // runOneMediaCleanup claims one durable deletion intent. The outbox row is
 // independent of the videos table, so a process crash after metadata deletion
 // cannot lose the media cleanup request.
