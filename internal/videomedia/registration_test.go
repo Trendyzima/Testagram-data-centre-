@@ -18,6 +18,8 @@ func TestRegistrationClientRegistersAndRevokesCanonicalAssets(t *testing.T) {
 		if r.Method != http.MethodPost { t.Errorf("method = %s, want POST", r.Method) }
 		w.Header().Set("Content-Type","application/json")
 		switch r.URL.Path {
+		case "/internal/video/media-assets/readyz":
+			_,_ = w.Write([]byte(`{"ok":true,"status":"ready"}`))
 		case "/internal/video/media-assets":
 			var in RegistrationAsset
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil { t.Errorf("decode registration: %v",err) }
@@ -41,6 +43,7 @@ func TestRegistrationClientRegistersAndRevokesCanonicalAssets(t *testing.T) {
 	client,err:=NewRegistration(server.URL,token,nil)
 	if err!=nil{t.Fatal(err)}
 	asset:=RegistrationAsset{OwnerID:owner,Key:key,Namespace:"media-public",Visibility:"public",ContentType:"video/mp2t",SizeBytes:7,SHA256:strings.Repeat("a",64)}
+	if err:=client.Ready(context.Background());err!=nil{t.Fatal(err)}
 	if err:=client.Register(context.Background(),asset);err!=nil{t.Fatal(err)}
 	if err:=client.SetVisibility(context.Background(),owner,key,"public");err!=nil{t.Fatal(err)}
 	if err:=client.Revoke(context.Background(),owner,key);err!=nil{t.Fatal(err)}
