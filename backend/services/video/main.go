@@ -174,28 +174,66 @@ func (s *server) channelRoute(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, "/v1/channels/")
 	parts := strings.Split(strings.Trim(p, "/"), "/")
 	if len(parts) != 2 || parts[1] != "subscribe" {
-		http.Error(w, "not found", 404)
+		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", 405)
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	channelID := strings.TrimSpace(parts[0])
+	if !validVideoUUID(channelID) {
+		http.Error(w, "invalid channel ID", http.StatusBadRequest)
 		return
 	}
 	user, ok := s.user(r)
 	if !ok {
-		http.Error(w, "unauthorized", 401)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if _, err := s.db.Exec(r.Context(), `insert into testagram_video.subscriptions(channel_id,user_id) values($1,$2) on conflict do nothing`, parts[0], user); err != nil {
-		http.Error(w, "subscribe failed", 500)
+	// Keep the subscription edge and its denormalized count in one transaction.
+	// Repeated requests are idempotent: the unique edge is not duplicated and
+	// the count is recomputed from canonical subscription rows before commit.
+	tx, err := s.db.BeginTx(r.Context(), pgx.TxOptions{})
+	if err != nil {
+		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if _, err := s.db.Exec(r.Context(), `update testagram_video.channels set subscriber_count=(select count(*) from testagram_video.subscriptions where channel_id=$1),updated_at=now() where id=$1`, parts[0]); err != nil {
-		http.Error(w, "subscribe failed", 500)
+	defer tx.Rollback(context.Background())
+	var ownerID string
+	if err := tx.QueryRow(r.Context(), "select owner_id from testagram_video.channels where id=$1 for update", channelID).Scan(&ownerID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	jsonOut(w, 200, map[string]bool{"subscribed": true})
+	if _, err := tx.Exec(r.Context(), `insert into testagram_video.subscriptions(channel_id,user_id) values($1,$2) on conflict do nothing`, channelID, user); err != nil {
+		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if _, err := tx.Exec(r.Context(), `update testagram_video.channels set subscriber_count=(select count(*) from testagram_video.subscriptions where channel_id=$1),updated_at=now() where id=$1`, channelID); err != nil {
+		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		http.Error(w, "subscribe temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	jsonOut(w, http.StatusOK, map[string]bool{"subscribed": true})
 }
+func validVideoUUID(value string) bool {
+	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
+		return false
+	}
+	return len(strings.ReplaceAll(value, "-", "")) == 32 && func() bool {
+		_, err := hex.DecodeString(strings.ReplaceAll(value, "-", ""))
+		return err == nil
+	}()
+}
+
 func (s *server) feed(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", 405)
