@@ -137,6 +137,31 @@ func (c *Client) Status(ctx context.Context, owner, namespace, key string) (medi
 	return out,err
 }
 
+// WaitProtected makes generated-asset retries idempotent: an object uploaded
+// by an earlier lease is reused only after both provider replicas are verified.
+func (c *Client) WaitProtected(ctx context.Context, owner, namespace, key string, size int64, digest string) error {
+	deadline := time.NewTimer(c.pollTimeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(c.pollInterval)
+	defer ticker.Stop()
+	for {
+		state, err := c.Status(ctx, owner, namespace, key)
+		if err != nil { return fmt.Errorf("read generated media protection status: %w", err) }
+		if state.SizeBytes != size || state.SHA256 != digest {
+			return errors.New("existing generated media object does not match expected size and SHA-256")
+		}
+		if state.Status == "protected" { return nil }
+		if state.Status == "replication_failed" || state.Status == "delete_pending" || state.Status == "deleted" {
+			return fmt.Errorf("generated media object entered non-publishable state %q", state.Status)
+		}
+		select {
+		case <-ctx.Done(): return ctx.Err()
+		case <-deadline.C: return errors.New("timed out waiting for generated media replicas")
+		case <-ticker.C:
+		}
+	}
+}
+
 func (c *Client) Download(ctx context.Context, requester, owner, namespace, key string, dst io.Writer) (int64, string, error) {
 	var grant downloadGrant
 	if err:=c.post(ctx,"/download-url",downloadRequest{RequesterID:requester,OwnerID:owner,Namespace:namespace,Key:key,Method:http.MethodGet},&grant);err!=nil{return 0,"",err}
