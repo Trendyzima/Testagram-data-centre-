@@ -189,6 +189,21 @@ func TestUploadLimitEnvironment(t *testing.T) {
 }
 
 
+func TestCanSubscribeToVideoChannel(t *testing.T) {
+	if !canSubscribeToVideoChannel("creator-owner", "viewer-account") {
+		t.Fatal("distinct viewer was rejected")
+	}
+	for _, pair := range [][2]string{
+		{"creator-owner", "creator-owner"},
+		{"", "viewer-account"},
+		{"creator-owner", ""},
+	} {
+		if canSubscribeToVideoChannel(pair[0], pair[1]) {
+			t.Fatalf("invalid/self subscription was accepted: owner=%q subscriber=%q", pair[0], pair[1])
+		}
+	}
+}
+
 func TestCreatorChannelSubscriptionRoutesAreRegisteredAndRequireNativeSession(t *testing.T) {
 	handler := (&server{}).routes()
 	for _, tc := range []struct {
