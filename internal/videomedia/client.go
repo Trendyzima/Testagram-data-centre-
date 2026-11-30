@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net"
 	"net/url"
 	"strings"
 	"time"
@@ -92,7 +93,8 @@ func (c *Client) Upload(ctx context.Context, owner, namespace, key, contentType 
 		return UploadResult{}, errors.New("media service returned an invalid upload grant")
 	}
 	hash := sha256.New()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, grant.UploadURL, io.TeeReader(src, hash))
+	counted := &countReader{r: io.TeeReader(src, hash)}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, grant.UploadURL, counted)
 	if err != nil { return UploadResult{}, err }
 	req.Header.Set("Content-Type", contentType)
 	req.ContentLength = size
@@ -100,6 +102,7 @@ func (c *Client) Upload(ctx context.Context, owner, namespace, key, contentType 
 	if err != nil { return UploadResult{}, fmt.Errorf("upload video object to primary provider: %w", err) }
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)); resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 { return UploadResult{}, fmt.Errorf("primary provider upload returned HTTP %d", resp.StatusCode) }
+	if counted.n != size { return UploadResult{}, fmt.Errorf("primary provider consumed %d bytes; expected %d", counted.n, size) }
 	sum := hex.EncodeToString(hash.Sum(nil))
 	var verified struct { Status string `json:"status"`; SHA256 string `json:"sha256"` }
 	if err := c.post(ctx, "/verify", verifyRequest{uploadRequest:in, SHA256:sum}, &verified); err != nil {
@@ -175,4 +178,12 @@ func validObject(owner,namespace,key,contentType string,size int64)error{
 	parts:=strings.Split(key,"/");if len(parts)!=3||parts[0]!="users"||parts[1]!=owner||len(parts[2])!=32{return errors.New("invalid durable media object key")}
 	if _,err:=hex.DecodeString(parts[2]);err!=nil{return errors.New("invalid durable media object key")}
 	switch contentType{case "video/mp4","video/webm","image/jpeg":return nil};return errors.New("unsupported durable video content type")
+}
+
+type countReader struct { r io.Reader; n int64 }
+func (r *countReader) Read(p []byte)(int,error){ n,err:=r.r.Read(p);r.n+=int64(n);return n,err }
+func privateHost(host string) bool {
+	host=strings.ToLower(strings.TrimSpace(host))
+	if host=="localhost" || strings.HasSuffix(host,".internal") { return true }
+	ip:=net.ParseIP(host);return ip!=nil&&(ip.IsLoopback()||ip.IsPrivate()||ip.IsLinkLocalUnicast())
 }
