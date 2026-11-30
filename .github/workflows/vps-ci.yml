@@ -36,6 +36,7 @@ jobs:
       DATA_CENTRE_DATABASE_URL: postgresql://postgres:testagram@db:5432/data_centre?sslmode=disable
       # Compose validation fixtures for the independent Data Centre service stack.
       DATABASE_URL: postgresql://postgres:testagram@db:5432/postgres?sslmode=disable
+      TEST_PLATFORM_DATABASE_URL: postgresql://postgres:testagram@localhost:5432/postgres?sslmode=disable
       PLATFORM_INTERNAL_TOKEN: ci-platform-internal-token-2026-strong
       VIDEO_SIGNING_SECRET: ci-video-signing-secret-at-least-32-bytes
       NOTIFICATION_INTERNAL_TOKEN: ci-notification-internal-token-long-enough
@@ -130,6 +131,13 @@ jobs:
         run: |
           go mod tidy
           git diff --exit-code -- go.mod go.sum
+      - name: Prepare PostgreSQL platform integration schema
+        run: |
+          docker run --rm --network host \
+            -e PGPASSWORD=testagram \
+            -v "$PWD:/workspace:ro" \
+            postgres:17-alpine \
+            psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f /workspace/migrations/005_platform.sql
       - run: go test -race ./...
       - run: go vet ./...
       - name: Guard live B2/R2 lifecycle acceptance workflow
@@ -197,7 +205,7 @@ jobs:
             docker network rm "$network" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
-          docker run -d --name testagram-media-migrate-db --network "$network" -p 127.0.0.1:55432:5432 \
+          docker run -d --name testagram-media-migrate-db --network "$network" \
             --network-alias db --network-alias postgres --network-alias federation-db \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=testagram -e POSTGRES_DB=postgres \
             postgres:17-alpine
