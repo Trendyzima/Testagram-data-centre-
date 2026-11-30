@@ -48,7 +48,8 @@ test("Backend ticket verifies exact room, scope, issuer, lifetime and signature"
   assert.equal(claims?.scope, "media:signal");
   assert.equal(await verifyTicket(secret, valid, conversationID, "media:signal"), null);
   assert.equal(await verifyTicket(secret, valid, callID, "conversation:read"), null);
-  assert.equal(await verifyTicket(secret, valid.slice(0, -1) + "A", callID, "media:signal"), null);
+  const tamperedSignature = valid.slice(0, -1) + (valid.endsWith("A") ? "B" : "A");
+  assert.equal(await verifyTicket(secret, tamperedSignature, callID, "media:signal"), null);
   const expired = await ticket({ exp: Math.floor(Date.now() / 1000) });
   assert.equal(await verifyTicket(secret, expired, callID, "media:signal"), null);
 });
