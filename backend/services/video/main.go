@@ -446,6 +446,14 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "video file must be between 1 byte and 20 GiB", http.StatusRequestEntityTooLarge)
 		return
 	}
+	// The current media-provider contract issues a single presigned PUT and
+	// caps ordinary media at 5 GiB. Reject larger durable originals before
+	// binding a video row or consuming provider credentials; multipart support
+	// is required before the 20 GiB product limit can be restored in durable mode.
+	if s.media != nil && !durableVideoSizeAllowed(hdr.Size) {
+		http.Error(w, "durable video uploads currently support a maximum of 5 GiB; multipart media upload support is required for larger originals", http.StatusRequestEntityTooLarge)
+		return
+	}
 	videoID, err = s.bindVideoUpload(r.Context(), reservationID, channelID, user, title, description, visibility, hdr.Size)
 	if err != nil {
 		log.Printf("bind video upload reservation: %v", err)
@@ -1104,4 +1112,10 @@ func (s *server) queueVideoMediaCleanup(ctx context.Context, videoID string) err
 	if err != nil { return err }
 	_, err = s.db.Exec(ctx, "update testagram_video.videos set status='failed',processing_error='video processing queue failed',updated_at=now() where id=$1",videoID)
 	return err
+}
+
+const maxDurableVideoBytes int64 = 5 << 30
+
+func durableVideoSizeAllowed(size int64) bool {
+	return size > 0 && size <= maxDurableVideoBytes
 }
