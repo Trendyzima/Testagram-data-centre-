@@ -148,20 +148,7 @@ components:
       additionalProperties: false
       required: [event_name, properties]
       properties:
-        idempotency_key: {type: string, minLength: 1, maxLength: 160, pattern: '^[A-Za-z0-9._:-]+
-        session_hash: {type: string}
-        properties: {type: object}
-    AuditWrite:
-      type: object
-      additionalProperties: false
-      required: [action, resource_type, resource_id, metadata]
-      properties:
-        actor_id: {type: [string, 'null'], format: uuid}
-        action: {type: string, minLength: 1, maxLength: 160}
-        resource_type: {type: string, minLength: 1, maxLength: 160}
-        resource_id: {type: string, minLength: 1}
-        metadata: {type: object}
-}
+        idempotency_key: {type: string, minLength: 1, maxLength: 160, pattern: '^[A-Za-z0-9._:-]+$'}
         event_name: {type: string, minLength: 1, maxLength: 160}
         user_id: {type: [string, 'null'], format: uuid}
         session_hash: {type: string, maxLength: 256}
@@ -171,7 +158,7 @@ components:
       additionalProperties: false
       required: [action, resource_type, resource_id, metadata]
       properties:
-        actor_id: {type: [string, 'null']}
+        actor_id: {type: [string, 'null'], format: uuid}
         action: {type: string, minLength: 1, maxLength: 160}
         resource_type: {type: string, minLength: 1, maxLength: 160}
         resource_id: {type: string, minLength: 1}
