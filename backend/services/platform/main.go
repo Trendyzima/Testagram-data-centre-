@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +36,7 @@ type flagRequest struct {
 	Value   json.RawMessage `json:"value"`
 }
 type eventRequest struct {
+	IdempotencyKey string          `json:"idempotency_key,omitempty"`
 	EventName   string          `json:"event_name"`
 	UserID      *string         `json:"user_id"`
 	SessionHash string          `json:"session_hash"`
@@ -146,7 +149,12 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.EventName = strings.TrimSpace(in.EventName)
-	if len(in.EventName) < 1 || len(in.EventName) > 160 || !validJSONObject(in.Properties) {
+	in.IdempotencyKey = strings.TrimSpace(in.IdempotencyKey)
+	if in.IdempotencyKey == "" {
+		in.IdempotencyKey = strings.TrimSpace(r.Header.Get("X-Request-ID"))
+	}
+	if len(in.EventName) < 1 || len(in.EventName) > 160 || !validJSONObject(in.Properties) ||
+		!validIdempotencyKey(in.IdempotencyKey) || len(in.SessionHash) > 256 {
 		http.Error(w, "invalid request", 400)
 		return
 	}
@@ -154,7 +162,36 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	if in.UserID != nil {
 		userID = *in.UserID
 	}
-	_, err := s.db.Exec(r.Context(), `insert into testagram_platform.events(event_name,user_id,session_hash,properties) values($1,$2,$3,$4::jsonb)`, in.EventName, userID, in.SessionHash, string(in.Properties))
+	fingerprintInput, err := json.Marshal(struct {
+		EventName string          `json:"event_name"`
+		UserID *string            `json:"user_id,omitempty"`
+		SessionHash string        `json:"session_hash,omitempty"`
+		Properties json.RawMessage `json:"properties"`
+	}{in.EventName, in.UserID, in.SessionHash, in.Properties})
+	if err != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	fingerprint := sha256.Sum256(fingerprintInput)
+	fingerprintHex := hex.EncodeToString(fingerprint[:])
+	var insertedID string
+	err = s.db.QueryRow(r.Context(), `insert into testagram_platform.events(idempotency_key,payload_hash,event_name,user_id,session_hash,properties)
+		values($1,$2,$3,$4,$5,$6::jsonb)
+		on conflict(idempotency_key) do nothing returning id::text`,
+		in.IdempotencyKey, fingerprintHex, in.EventName, userID, in.SessionHash, string(in.Properties)).Scan(&insertedID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var existingHash string
+		if lookupErr := s.db.QueryRow(r.Context(), `select payload_hash from testagram_platform.events where idempotency_key=$1`, in.IdempotencyKey).Scan(&existingHash); lookupErr != nil {
+			http.Error(w, "database unavailable", 503)
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(existingHash), []byte(fingerprintHex)) != 1 {
+			http.Error(w, "idempotency key already used for a different event", http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if err != nil {
 		http.Error(w, "database unavailable", 503)
 		return
@@ -230,6 +267,19 @@ func validJSONObject(raw json.RawMessage) bool {
 	if len(raw) == 0 || !json.Valid(raw) { return false }
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil || object == nil { return false }
+	return true
+}
+
+func validIdempotencyKey(key string) bool {
+	if len(key) < 1 || len(key) > 160 {
+		return false
+	}
+	for _, c := range key {
+		if !(c == '-' || c == '_' || c == '.' || c == ':' ||
+			(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			return false
+		}
+	}
 	return true
 }
 
