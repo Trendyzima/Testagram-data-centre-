@@ -8,7 +8,7 @@ Testagram-owned internal platform layer for feature configuration and platform t
 - Readiness checks against PostgreSQL only.
 
 The service is private-network only. Internal endpoints require
-`Authorization: Bearer $PLATFORM_INTERNAL_TOKEN`.
+`Authorization: Bearer $PLATFORM_INTERNAL_TOKEN` plus the required `X-Testagram-API-Version: 1` header on every protected write.
 
 This service intentionally has no cache, Redis/Valkey, Upstash, or queue dependency.
 Durable asynchronous work is owned by the service that owns the corresponding
