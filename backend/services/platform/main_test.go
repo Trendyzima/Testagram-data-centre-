@@ -62,6 +62,7 @@ func TestPlatformAuthorizationFailsClosed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/v1/config/set", nil)
+			req.Header.Set("X-Testagram-API-Version", "1")
 			if tc.token != "" {
 				req.Header.Set("Authorization", "Bearer "+tc.token)
 			}
@@ -158,11 +159,40 @@ func TestPlatformRejectsNonObjectEventAndAuditPayloads(t *testing.T) {
 	}
 }
 
+func TestPlatformAuthorizationRequiresVersionOne(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef"
+	s := &server{internal: token}
+	for _, tc := range []struct {
+		name, version string
+		want bool
+	}{
+		{name: "missing"},
+		{name: "unsupported", version: "2"},
+		{name: "correct", version: "1", want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/v1/events", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			if tc.version != "" {
+				req.Header.Set("X-Testagram-API-Version", tc.version)
+			}
+			rec := httptest.NewRecorder()
+			if got := s.authorize(rec, req); got != tc.want {
+				t.Fatalf("authorize() = %v, want %v (status=%d)", got, tc.want, rec.Code)
+			}
+			if !tc.want && rec.Code != http.StatusBadRequest {
+				t.Fatalf("unsupported version status=%d, want 400", rec.Code)
+			}
+		})
+	}
+}
+
 func TestPlatformAuthorizationRequiresBearerScheme(t *testing.T) {
 	const token = "0123456789abcdef0123456789abcdef"
 	s := &server{internal: token}
 	for _, header := range []string{token, "Basic " + token, "Bearer " + token + " extra"} {
 		req := httptest.NewRequest(http.MethodPost, "/v1/events", nil)
+		req.Header.Set("X-Testagram-API-Version", "1")
 		req.Header.Set("Authorization", header)
 		rec := httptest.NewRecorder()
 		if s.authorize(rec, req) {
@@ -318,6 +348,7 @@ func TestPlatformDatabaseOutageReturnsServiceUnavailable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Authorization", "Bearer platform-db-outage-token-0123456789")
+			req.Header.Set("X-Testagram-API-Version", "1")
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 			tc.handler(rec, req)
