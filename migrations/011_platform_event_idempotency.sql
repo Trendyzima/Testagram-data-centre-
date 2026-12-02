@@ -1,0 +1,17 @@
+-- Platform event delivery is at-least-once across service boundaries.
+-- A stable idempotency key prevents retries from duplicating operational events.
+ALTER TABLE testagram_platform.events
+  ADD COLUMN IF NOT EXISTS idempotency_key text,
+  ADD COLUMN IF NOT EXISTS payload_hash text;
+
+ALTER TABLE testagram_platform.events
+  ADD CONSTRAINT platform_events_idempotency_key_length
+  CHECK (idempotency_key IS NULL OR (length(idempotency_key) BETWEEN 1 AND 160));
+
+ALTER TABLE testagram_platform.events
+  ADD CONSTRAINT platform_events_payload_hash_format
+  CHECK (payload_hash IS NULL OR payload_hash ~ '^[0-9a-f]{64}$');
+
+CREATE UNIQUE INDEX IF NOT EXISTS platform_events_idempotency_key_uidx
+  ON testagram_platform.events(idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
