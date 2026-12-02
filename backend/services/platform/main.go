@@ -103,6 +103,10 @@ func (s *server) metrics(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "testagram_platform_audit_writes_total %d\n", s.auditWrites.Load())
 }
 func (s *server) authorize(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("X-Testagram-API-Version") != "1" {
+		http.Error(w, "unsupported API version", http.StatusBadRequest)
+		return false
+	}
 	parts := strings.Fields(r.Header.Get("Authorization"))
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") ||
 		!validInternalToken(s.internal) ||
