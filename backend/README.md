@@ -8,8 +8,12 @@ not a standalone database or public edge stack.
 1. Deploy the Backend repository's `deploy/self-hosted/docker-compose.yml`.
    That stack creates PostgreSQL and the shared networks `testagram-platform`,
    `testagram-egress` and `testagram-self-hosted_edge`.
-2. Copy `.env.example` to `.env`. Set `DATABASE_URL` to the same PostgreSQL
-   user/password/database as the Backend stack. Provide the exact same
+2. Copy `.env.example` to `.env`. Set `DATABASE_URL` to the Backend's dedicated
+   `testagram_app` runtime credential (`NOSUPERUSER`, `NOBYPASSRLS`) and set
+   `DATABASE_ADMIN_URL` to the PostgreSQL administration credential. Only the
+   short-lived `migrate` and `media-migrate` containers receive the admin URL;
+   long-running video, worker, notification and platform services receive only
+   the runtime URL. Never put the admin URL into a runtime service. Provide the exact same
    `TESTAGRAM_AUTH_JWT_SECRET` used by the canonical Backend. The services
    validate Testagram-native access tokens locally against the fixed issuer,
    audience and live PostgreSQL session; no external identity-provider
@@ -57,7 +61,8 @@ authentication is validated locally with the Backend's native signing secret.
 
 The Backend's PostgreSQL database is canonical. Apply Backend migrations before
 starting this overlay, including the native identity/session schema and
-platform schema. The video API and worker share the host media directory through the
+platform schema. Schema changes run with `DATABASE_ADMIN_URL`; all long-running
+Data Centre services use `DATABASE_URL` as the non-superuser runtime role. The video API and worker share the host media directory through the
 configured storage root. Back up that directory and PostgreSQL together.
 
 There is no external PostgREST dependency, Redis/Valkey cache or Upstash queue.
