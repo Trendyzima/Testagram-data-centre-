@@ -154,7 +154,8 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		in.IdempotencyKey = strings.TrimSpace(r.Header.Get("X-Request-ID"))
 	}
 	if len(in.EventName) < 1 || len(in.EventName) > 160 || !validJSONObject(in.Properties) ||
-		!validIdempotencyKey(in.IdempotencyKey) || len(in.SessionHash) > 256 {
+		!validIdempotencyKey(in.IdempotencyKey) || len(in.SessionHash) > 256 ||
+		(in.UserID != nil && !validUUID(*in.UserID)) {
 		http.Error(w, "invalid request", 400)
 		return
 	}
@@ -213,7 +214,8 @@ func (s *server) audit(w http.ResponseWriter, r *http.Request) {
 	in.Action = strings.TrimSpace(in.Action)
 	in.ResourceType = strings.TrimSpace(in.ResourceType)
 	in.ResourceID = strings.TrimSpace(in.ResourceID)
-	if len(in.Action) < 1 || len(in.Action) > 160 || len(in.ResourceType) < 1 || len(in.ResourceType) > 160 || in.ResourceID == "" || !validJSONObject(in.Metadata) {
+	if len(in.Action) < 1 || len(in.Action) > 160 || len(in.ResourceType) < 1 || len(in.ResourceType) > 160 || in.ResourceID == "" || !validJSONObject(in.Metadata) ||
+		(in.ActorID != nil && !validUUID(*in.ActorID)) {
 		http.Error(w, "invalid request", 400)
 		return
 	}
@@ -267,6 +269,22 @@ func validJSONObject(raw json.RawMessage) bool {
 	if len(raw) == 0 || !json.Valid(raw) { return false }
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil || object == nil { return false }
+	return true
+}
+
+func validUUID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	for i, c := range value {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if c != '-' { return false }
+			continue
+		}
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
 	return true
 }
 
