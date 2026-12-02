@@ -156,15 +156,15 @@ components:
       additionalProperties: false
       required: [action, resource_type, resource_id, metadata]
       properties:
-        actor_id: {type: [string, 'null']}
+        actor_id: {type: [string, 'null'], format: uuid}
         action: {type: string, minLength: 1, maxLength: 160}
         resource_type: {type: string, minLength: 1, maxLength: 160}
         resource_id: {type: string, minLength: 1}
         metadata: {type: object}
 }
         event_name: {type: string, minLength: 1, maxLength: 160}
-        user_id: {type: [string, 'null']}
-        session_hash: {type: string}
+        user_id: {type: [string, 'null'], format: uuid}
+        session_hash: {type: string, maxLength: 256}
         properties: {type: object}
     AuditWrite:
       type: object
