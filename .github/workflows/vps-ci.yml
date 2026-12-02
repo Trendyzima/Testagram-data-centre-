@@ -138,6 +138,11 @@ jobs:
             -v "$PWD:/workspace:ro" \
             postgres:17-alpine \
             psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f /workspace/migrations/005_platform.sql
+          docker run --rm --network host \
+            -e PGPASSWORD=testagram \
+            -v "$PWD:/workspace:ro" \
+            postgres:17-alpine \
+            psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f /workspace/migrations/011_platform_event_idempotency.sql
       - run: go test -race ./...
       - run: go vet ./...
       - name: Guard live B2/R2 lifecycle acceptance workflow
