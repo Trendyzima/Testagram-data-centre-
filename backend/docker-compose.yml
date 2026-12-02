@@ -4,7 +4,7 @@ services:
   migrate:
     image: postgres:17-alpine
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in backend/.env}
+      DATABASE_URL: ${DATABASE_ADMIN_URL:?Set DATABASE_ADMIN_URL in backend/.env}
       FEDERATION_DATABASE_NAME: ${FEDERATION_DATABASE_NAME:-testagram_federation}
       FEDERATION_DATABASE_USER: ${FEDERATION_DATABASE_USER:-}
       FEDERATION_DATABASE_PASSWORD: ${FEDERATION_DATABASE_PASSWORD:-}
