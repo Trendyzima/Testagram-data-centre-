@@ -10,8 +10,13 @@ ALTER TABLE testagram_platform.events
 
 ALTER TABLE testagram_platform.events
   ADD CONSTRAINT platform_events_payload_hash_format
-  CHECK (payload_hash IS NULL OR payload_hash ~ '^[0-9a-f]{64}$');
+  CHECK (payload_hash IS NULL OR payload_hash ~ '^[0-9a-f]{64}
+);
 
+ALTER TABLE testagram_platform.events
+  ADD CONSTRAINT platform_events_idempotency_pair
+  CHECK ((idempotency_key IS NULL) = (payload_hash IS NULL));
+
+-- PostgreSQL unique indexes allow multiple NULL values, so no partial index is needed.
 CREATE UNIQUE INDEX IF NOT EXISTS platform_events_idempotency_key_uidx
-  ON testagram_platform.events(idempotency_key)
-  WHERE idempotency_key IS NOT NULL;
+  ON testagram_platform.events(idempotency_key);
