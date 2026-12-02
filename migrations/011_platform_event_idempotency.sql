@@ -10,8 +10,8 @@ ALTER TABLE testagram_platform.events
 
 ALTER TABLE testagram_platform.events
   ADD CONSTRAINT platform_events_payload_hash_format
-  CHECK (payload_hash IS NULL OR payload_hash ~ '^[0-9a-f]{64}
-);
+  CHECK (payload_hash IS NULL OR (length(payload_hash) = 64 AND payload_hash !~ '[^0-9a-f]'));
+
 
 ALTER TABLE testagram_platform.events
   ADD CONSTRAINT platform_events_idempotency_pair
