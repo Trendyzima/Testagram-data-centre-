@@ -163,12 +163,17 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	if in.UserID != nil {
 		userID = *in.UserID
 	}
+	var canonicalProperties any
+	if err := json.Unmarshal(in.Properties, &canonicalProperties); err != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
 	fingerprintInput, err := json.Marshal(struct {
-		EventName string          `json:"event_name"`
-		UserID *string            `json:"user_id,omitempty"`
-		SessionHash string        `json:"session_hash,omitempty"`
-		Properties json.RawMessage `json:"properties"`
-	}{in.EventName, in.UserID, in.SessionHash, in.Properties})
+		EventName string   `json:"event_name"`
+		UserID *string     `json:"user_id,omitempty"`
+		SessionHash string `json:"session_hash,omitempty"`
+		Properties any     `json:"properties"`
+	}{in.EventName, in.UserID, in.SessionHash, canonicalProperties})
 	if err != nil {
 		http.Error(w, "invalid request", 400)
 		return
