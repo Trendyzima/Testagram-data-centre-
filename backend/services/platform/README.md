@@ -3,7 +3,7 @@
 Testagram-owned internal platform layer for feature configuration and platform telemetry/audit records.
 
 - PostgreSQL-backed public, non-secret feature configuration.
-- PostgreSQL-backed event and audit records.
+- PostgreSQL-backed event and audit records with durable idempotency keys, payload-conflict detection and retry-safe ingestion.
 - Prometheus-compatible write counters.
 - Readiness checks against PostgreSQL only.
 
