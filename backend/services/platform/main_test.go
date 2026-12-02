@@ -118,6 +118,23 @@ func TestJSONObjectValidation(t *testing.T) {
 	}
 }
 
+func TestPlatformIdempotencyKeyValidation(t *testing.T) {
+	for _, tc := range []struct {
+		key string
+		want bool
+	}{
+		{"review:550e8400-e29b-41d4-a716-446655440001", true},
+		{"request-0123456789abcdef", true},
+		{"", false},
+		{"contains space", false},
+		{strings.Repeat("x", 161), false},
+	} {
+		if got := validIdempotencyKey(tc.key); got != tc.want {
+			t.Errorf("validIdempotencyKey(%q) = %v, want %v", tc.key, got, tc.want)
+		}
+	}
+}
+
 func TestInternalTokenStrength(t *testing.T) {
 	for _, tc := range []struct { token string; want bool }{
 		{"0123456789abcdef0123456789abcdef", true},
@@ -289,13 +306,29 @@ func TestPlatformDatabaseWritesAndPublicConfigRead(t *testing.T) {
 	}
 
 	eventBody, err := json.Marshal(eventRequest{
-		EventName: eventName, SessionHash: "integration-session-hash", Properties: properties,
+		IdempotencyKey: "platform-event:" + runID, EventName: eventName, SessionHash: "integration-session-hash", Properties: properties,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec := request(s.events, http.MethodPost, "/v1/events", eventBody); rec.Code != http.StatusNoContent {
 		t.Fatalf("event write status=%d body=%s, want 204", rec.Code, rec.Body.String())
+	}
+	// A retry with the same stable key and payload is acknowledged without
+	// creating a duplicate event.
+	if rec := request(s.events, http.MethodPost, "/v1/events", eventBody); rec.Code != http.StatusNoContent {
+		t.Fatalf("idempotent event retry status=%d body=%s, want 204", rec.Code, rec.Body.String())
+	}
+	conflictingEvent := eventRequest{
+		IdempotencyKey: "platform-event:" + runID,
+		EventName: eventName,
+		SessionHash: "integration-session-hash",
+		Properties: json.RawMessage(`{"run_id":"` + runID + `","source":"different-payload"}`),
+	}
+	conflictBody, err := json.Marshal(conflictingEvent)
+	if err != nil { t.Fatal(err) }
+	if rec := request(s.events, http.MethodPost, "/v1/events", conflictBody); rec.Code != http.StatusConflict {
+		t.Fatalf("reused idempotency key with different payload status=%d body=%s, want 409", rec.Code, rec.Body.String())
 	}
 
 	auditBody, err := json.Marshal(auditRequest{
