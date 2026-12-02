@@ -1,16 +1,15 @@
 -- Platform event delivery is at-least-once across service boundaries.
--- A stable idempotency key prevents retries from duplicating operational events.
--- Keep this migration safe to replay in bootstrap and restore-validation workflows.
+-- Stable logical keys suppress duplicate writes; this migration is safe to replay.
 ALTER TABLE testagram_platform.events
   ADD COLUMN IF NOT EXISTS idempotency_key text,
   ADD COLUMN IF NOT EXISTS payload_hash text;
 
-DO $$
+DO $migration$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conrelid = 'testagram_platform.events'::regclass
-      AND conname = 'platform_events_idempotency_key_length'
+    WHERE conname = 'platform_events_idempotency_key_length'
+      AND conrelid = 'testagram_platform.events'::regclass
   ) THEN
     ALTER TABLE testagram_platform.events
       ADD CONSTRAINT platform_events_idempotency_key_length
@@ -19,8 +18,8 @@ BEGIN
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conrelid = 'testagram_platform.events'::regclass
-      AND conname = 'platform_events_payload_hash_format'
+    WHERE conname = 'platform_events_payload_hash_format'
+      AND conrelid = 'testagram_platform.events'::regclass
   ) THEN
     ALTER TABLE testagram_platform.events
       ADD CONSTRAINT platform_events_payload_hash_format
@@ -29,15 +28,15 @@ BEGIN
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conrelid = 'testagram_platform.events'::regclass
-      AND conname = 'platform_events_idempotency_pair'
+    WHERE conname = 'platform_events_idempotency_pair'
+      AND conrelid = 'testagram_platform.events'::regclass
   ) THEN
     ALTER TABLE testagram_platform.events
       ADD CONSTRAINT platform_events_idempotency_pair
       CHECK ((idempotency_key IS NULL) = (payload_hash IS NULL));
   END IF;
 END
-$$;
+$migration$;
 
 -- PostgreSQL unique indexes allow multiple NULL values, so no partial index is needed.
 CREATE UNIQUE INDEX IF NOT EXISTS platform_events_idempotency_key_uidx
