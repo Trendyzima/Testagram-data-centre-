@@ -72,6 +72,30 @@ for path, expected_title, required in contracts:
                 assert operation.get("security", doc.get("security")), f"{path}: internal route lacks declared auth: {method.upper()} {route}"
     print(f"OpenAPI structure validation passed: {path} ({len(paths)} paths)")
 
+    if path.name == "internal-platform.yaml":
+        versioned_routes = {"/v1/config/set", "/v1/events", "/v1/audit"}
+        for route in versioned_routes:
+            for method, operation in paths[route].items():
+                version_parameter = next(
+                    (parameter for parameter in operation.get("parameters", [])
+                     if parameter.get("in") == "header" and parameter.get("name") == "X-Testagram-API-Version"),
+                    None,
+                )
+                assert version_parameter and version_parameter.get("required") is True, (
+                    f"{path}: {method.upper()} {route} must require X-Testagram-API-Version"
+                )
+                assert version_parameter.get("schema", {}).get("const") == "1", (
+                    f"{path}: {method.upper()} {route} must pin API version 1"
+                )
+        platform_source = Path("backend/services/platform/main.go").read_text(encoding="utf-8")
+        assert 'r.Header.Get("X-Testagram-API-Version") != "1"' in platform_source, (
+            "Platform write handlers must reject missing or unsupported internal API versions"
+        )
+        platform_tests = Path("backend/services/platform/main_test.go").read_text(encoding="utf-8")
+        assert "TestPlatformAuthorizationRequiresVersionOne" in platform_tests, (
+            "Platform API version rejection needs a regression test"
+        )
+
     if path.name == "identity-evidence-v1.yaml":
         for route, operations in paths.items():
             assert operations.get("security", doc.get("security")), f"{path}: identity route lacks dedicated service authentication: {route}"
