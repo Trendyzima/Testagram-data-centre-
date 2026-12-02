@@ -177,6 +177,8 @@ func TestPlatformRejectsNonObjectEventAndAuditPayloads(t *testing.T) {
 	}{
 		{"event properties array", s.events, "/v1/events", `{"event_name":"test","properties":[]}`},
 		{"event properties null", s.events, "/v1/events", `{"event_name":"test","properties":null}`},
+		{"event invalid user UUID", s.events, "/v1/events", `{"idempotency_key":"event-uuid-test","event_name":"test","user_id":"not-a-uuid","properties":{}}`},
+		{"audit invalid actor UUID", s.audit, "/v1/audit", `{"actor_id":"not-a-uuid","action":"create","resource_type":"post","resource_id":"p1","metadata":{}}`},
 		{"audit metadata array", s.audit, "/v1/audit", `{"action":"create","resource_type":"post","resource_id":"p1","metadata":[]}`},
 		{"audit blank resource", s.audit, "/v1/audit", `{"action":"create","resource_type":"post","resource_id":" ","metadata":{}}`},
 	}
