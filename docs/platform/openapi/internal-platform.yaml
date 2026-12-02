@@ -45,6 +45,12 @@ paths:
       tags: [Configuration]
       summary: Insert or update a private feature flag
       security: [{InternalBearer: []}]
+      parameters:
+        - in: header
+          name: X-Testagram-API-Version
+          required: true
+          description: Supported internal contract version.
+          schema: {type: string, const: "1"}
       requestBody:
         required: true
         content:
@@ -81,6 +87,12 @@ paths:
       tags: [Events and audit]
       summary: Store a platform event
       security: [{InternalBearer: []}]
+      parameters:
+        - in: header
+          name: X-Testagram-API-Version
+          required: true
+          description: Supported internal contract version.
+          schema: {type: string, const: "1"}
       requestBody:
         required: true
         content:
@@ -97,6 +109,12 @@ paths:
       tags: [Events and audit]
       summary: Store an audit record
       security: [{InternalBearer: []}]
+      parameters:
+        - in: header
+          name: X-Testagram-API-Version
+          required: true
+          description: Supported internal contract version.
+          schema: {type: string, const: "1"}
       requestBody:
         required: true
         content:
