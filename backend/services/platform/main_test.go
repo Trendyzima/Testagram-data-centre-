@@ -406,7 +406,7 @@ func TestPlatformDatabaseOutageReturnsServiceUnavailable(t *testing.T) {
 		body    string
 	}{
 		{"config", s.configSet, "/v1/config/set", `{"key":"ci.outage","enabled":true,"public":false,"value":true}`},
-		{"event", s.events, "/v1/events", `{"event_name":"ci.outage","properties":{}}`},
+		{"event", s.events, "/v1/events", `{"idempotency_key":"ci-outage-event","event_name":"ci.outage","properties":{}}`},
 		{"audit", s.audit, "/v1/audit", `{"action":"ci.outage","resource_type":"test","resource_id":"ci-outage","metadata":{}}`},
 	}
 	for _, tc := range cases {
