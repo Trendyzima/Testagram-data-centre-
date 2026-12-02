@@ -338,6 +338,17 @@ func TestPlatformDatabaseWritesAndPublicConfigRead(t *testing.T) {
 	if rec := request(s.events, http.MethodPost, "/v1/events", eventBody); rec.Code != http.StatusNoContent {
 		t.Fatalf("idempotent event retry status=%d body=%s, want 204", rec.Code, rec.Body.String())
 	}
+	// JSON key order and insignificant whitespace do not change logical identity.
+	reformattedRetry, err := json.Marshal(eventRequest{
+		IdempotencyKey: "platform-event:" + runID,
+		EventName: eventName,
+		SessionHash: "integration-session-hash",
+		Properties: json.RawMessage(`{ "source": "integration-test", "run_id": "` + runID + `" }`),
+	})
+	if err != nil { t.Fatal(err) }
+	if rec := request(s.events, http.MethodPost, "/v1/events", reformattedRetry); rec.Code != http.StatusNoContent {
+		t.Fatalf("semantically identical event retry status=%d body=%s, want 204", rec.Code, rec.Body.String())
+	}
 	conflictingEvent := eventRequest{
 		IdempotencyKey: "platform-event:" + runID,
 		EventName: eventName,
