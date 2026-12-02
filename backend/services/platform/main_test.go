@@ -150,6 +150,7 @@ func TestPlatformRejectsNonObjectEventAndAuditPayloads(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-Testagram-API-Version", "1")
 			rec := httptest.NewRecorder()
 			tc.handler(rec, req)
 			if rec.Code != http.StatusBadRequest {
@@ -257,6 +258,7 @@ func TestPlatformDatabaseWritesAndPublicConfigRead(t *testing.T) {
 	request := func(handler http.HandlerFunc, method, path string, body []byte) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(string(body)))
 		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Testagram-API-Version", "1")
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		handler(rec, req)
