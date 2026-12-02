@@ -29,6 +29,7 @@ jobs:
       FEDERATION_DATABASE_USER: testagram_federation_ci
       FEDERATION_DATABASE_PASSWORD: ci-federation-db-password-only
       FEDERATION_DATABASE_URL: postgresql://testagram_federation_ci:ci-federation-db-password-only@federation-db:5432/testagram_federation?sslmode=disable
+      FEDERATION_ACTOR_KEY_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
       FEDERATION_PUBLIC_BASE_URL: https://testagram.site
       FEDERATION_INSTANCE_DOMAIN: testagram.site
       CADDY_IMAGE: caddy:2.10-alpine
