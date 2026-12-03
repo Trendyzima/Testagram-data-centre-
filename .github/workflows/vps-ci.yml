@@ -106,6 +106,11 @@ jobs:
           test -f backend-source/migrations/20261120_native_verification_decider.sql
           test -f backend-source/migrations/20261120_native_identity_historical_attribution_archive.sql
           grep -Fq 'video-private: {}' backend-source/deploy/self-hosted/docker-compose.yml
+          grep -Fq 'aliases: [postgres, federation-db]' backend-source/deploy/self-hosted/docker-compose.yml
+          grep -Fq 'aliases: [postgres]' backend-source/deploy/self-hosted/docker-compose.yml
+          grep -Fq 'DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in backend/.env}' backend/docker-compose.yml
+          grep -Fq 'networks: [internal, egress, video-private]' backend/docker-compose.yml
+          grep -Fq 'networks: [internal, platform]' backend/docker-compose.yml
           grep -Fq 'networks: [edge, control-plane, platform]' backend-source/deploy/self-hosted/docker-compose.yml
           grep -Fq 'if [ "$migration" = "backend-source/migrations/061_native_sensitive_action_integrity.sql" ]; then' .github/workflows/vps-ci.yml
           grep -Fq 'if [ "$migration" = "backend-source/migrations/062_testagram_knowledge_engine.sql" ]; then' .github/workflows/vps-ci.yml
