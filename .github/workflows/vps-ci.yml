@@ -105,9 +105,33 @@ jobs:
           test -f backend-source/migrations/20261121_native_staff_webauthn.sql
           test -f backend-source/migrations/20261120_native_verification_decider.sql
           test -f backend-source/migrations/20261120_native_identity_historical_attribution_archive.sql
-          grep -Fq 'aliases: [postgres]' backend-source/deploy/self-hosted/docker-compose.yml
-          grep -Fq 'aliases: [postgres, federation-db]' backend-source/deploy/self-hosted/docker-compose.yml
-          grep -Fq 'aliases: [postgres]' backend-source/deploy/self-hosted/docker-compose.yml
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          compose = Path("backend-source/deploy/self-hosted/docker-compose.yml").read_text()
+          postgres = compose.split("  postgres:", 1)[1].split("\n  control-plane:", 1)[0]
+
+          def aliases_for(network):
+              match = re.search(
+                  rf"(?ms)^      {re.escape(network)}:\n((?:        .*\n)*)",
+                  postgres,
+              )
+              assert match, f"PostgreSQL is not attached to the {network} network"
+              alias_line = re.search(r"(?m)^        aliases: \[(.*?)\]$", match.group(1))
+              assert alias_line, f"PostgreSQL has no explicit aliases on {network}"
+              return [item.strip() for item in alias_line.group(1).split(",")]
+
+          platform_aliases = aliases_for("platform")
+          video_aliases = aliases_for("video-private")
+          assert platform_aliases == ["postgres", "federation-db"], (
+              f"shared platform DNS aliases mismatch: {platform_aliases}"
+          )
+          assert video_aliases == ["postgres"], (
+              f"isolated video-private DNS aliases mismatch: {video_aliases}"
+          )
+          print("PostgreSQL network-scoped DNS aliases: PASS")
+          PY
           grep -Fq 'DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in backend/.env}' backend/docker-compose.yml
           grep -Fq 'networks: [internal, egress, video-private]' backend/docker-compose.yml
           grep -Fq 'networks: [internal, platform]' backend/docker-compose.yml
