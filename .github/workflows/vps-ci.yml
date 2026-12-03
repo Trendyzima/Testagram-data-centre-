@@ -106,6 +106,7 @@ jobs:
           test -f backend-source/migrations/20261128_native_staff_webauthn_dual_control.sql
           test -f backend-source/migrations/20261129_native_staff_webauthn_approver_permission_revalidation.sql
           test -f backend-source/migrations/20261204_native_staff_webauthn_approval_credentials.sql
+          test -f backend-source/migrations/20261202_runtime_backend_role.sql
           test -f backend-source/migrations/20261120_native_verification_decider.sql
           python - <<'PY'
           from pathlib import Path
@@ -153,6 +154,7 @@ jobs:
           grep -Fq 'if [ "$migration" = "backend-source/migrations/061_native_sensitive_action_integrity.sql" ]; then' .github/workflows/vps-ci.yml
           grep -Fq 'if [ "$migration" = "backend-source/migrations/062_testagram_knowledge_engine.sql" ]; then' .github/workflows/vps-ci.yml
           grep -Fq 'if [ "$migration" = "backend-source/migrations/064_knowledge_topic_seed_catalog.sql" ]; then' .github/workflows/vps-ci.yml
+          grep -Fq 'if [ "$migration" = "backend-source/migrations/20261202_runtime_backend_role.sql" ]; then' .github/workflows/vps-ci.yml
           grep -Fq 'if [ "$migration" = "backend-source/migrations/20261120_native_identity_historical_attribution_archive.sql" ]; then' .github/workflows/vps-ci.yml
           grep -Fq 'if [ "$migration" = "backend-source/migrations/20261120_native_verification_decider.sql" ]; then' .github/workflows/vps-ci.yml
       - name: Set up canonical Backend Go toolchain
@@ -616,6 +618,11 @@ jobs:
             if [ "$migration" = "backend-source/migrations/061_native_sensitive_action_integrity.sql" ]; then
               continue
             fi
+            # Runtime role grants cover functions introduced by later 20261202
+            # migrations; apply them only after every canonical schema migration.
+            if [ "$migration" = "backend-source/migrations/20261202_runtime_backend_role.sql" ]; then
+              continue
+            fi
             # Knowledge migrations use testagram_local.accounts and topics,
             # which are provisioned by later timestamped native-product
             # migrations. Defer both until the canonical account schema exists.
@@ -638,6 +645,8 @@ jobs:
           docker exec -i testagram-postgres psql -U postgres -d testagram -v ON_ERROR_STOP=1 < backend-source/migrations/062_testagram_knowledge_engine.sql
           echo "Applying deferred canonical Backend migration: backend-source/migrations/064_knowledge_topic_seed_catalog.sql"
           docker exec -i testagram-postgres psql -U postgres -d testagram -v ON_ERROR_STOP=1 < backend-source/migrations/064_knowledge_topic_seed_catalog.sql
+          echo "Applying deferred canonical Backend migration: backend-source/migrations/20261202_runtime_backend_role.sql"
+          docker exec -i testagram-postgres psql -U postgres -d testagram -v ON_ERROR_STOP=1 < backend-source/migrations/20261202_runtime_backend_role.sql
           docker exec testagram-postgres psql -U postgres -d testagram -Atqc "SELECT to_regclass('testagram_local.federation_outbox') IS NOT NULL AND to_regclass('testagram_local.communication_outbox') IS NOT NULL" | grep -qx t
           docker build -f backend-source/Dockerfile -t testagram-backend-ci backend-source
           export DATABASE_URL=postgresql://postgres:testagram@testagram-postgres:5432/testagram
