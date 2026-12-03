@@ -88,12 +88,13 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: Trendyzima/Testagram-backend-
-          ref: cc5c16b61f47d673c7da2de750ba62a732f1a0c5
+          ref: 7cf28663277935e0fa261ecc609da89f62ef9c7d
           path: backend-source
           persist-credentials: false
       - name: Verify shared PostgreSQL DNS contract
         run: |
           grep -Fq 'aliases: [federation-db, postgres]' backend-source/deploy/self-hosted/docker-compose.yml
+          grep -Fq 'aliases: [postgres]' backend-source/deploy/self-hosted/docker-compose.yml
           grep -Fq '@postgres:5432/testagram' backend/.env.example
       - name: Verify canonical Backend Federation schema contract
         run: |
