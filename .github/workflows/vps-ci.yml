@@ -103,7 +103,20 @@ jobs:
           test -f backend-source/migrations/20261115_testagram_native_auth_cutover_foundation.sql
           test -f backend-source/migrations/20261118_native_admin_console.sql
           test -f backend-source/migrations/20261121_native_staff_webauthn.sql
+          test -f backend-source/migrations/20261128_native_staff_webauthn_dual_control.sql
+          test -f backend-source/migrations/20261129_native_staff_webauthn_approver_permission_revalidation.sql
           test -f backend-source/migrations/20261120_native_verification_decider.sql
+          python - <<'PY'
+          from pathlib import Path
+          migrations = sorted(Path("backend-source/migrations").glob("*.sql"))
+          names = [path.name for path in migrations]
+          prerequisite = "20261128_native_staff_webauthn_dual_control.sql"
+          dependent = "20261129_native_staff_webauthn_approver_permission_revalidation.sql"
+          assert names.index(prerequisite) < names.index(dependent), (
+              "WebAuthn permission revalidation must run after the dual-control schema migration"
+          )
+          print("WebAuthn migration dependency order: PASS")
+          PY
           test -f backend-source/migrations/20261120_native_identity_historical_attribution_archive.sql
           python - <<'PY'
           import re
