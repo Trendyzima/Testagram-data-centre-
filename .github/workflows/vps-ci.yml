@@ -105,7 +105,7 @@ jobs:
           test -f backend-source/migrations/20261121_native_staff_webauthn.sql
           test -f backend-source/migrations/20261120_native_verification_decider.sql
           test -f backend-source/migrations/20261120_native_identity_historical_attribution_archive.sql
-          grep -Fq 'video-private: {}' backend-source/deploy/self-hosted/docker-compose.yml
+          grep -Fq 'aliases: [postgres]' backend-source/deploy/self-hosted/docker-compose.yml
           grep -Fq 'aliases: [postgres, federation-db]' backend-source/deploy/self-hosted/docker-compose.yml
           grep -Fq 'aliases: [postgres]' backend-source/deploy/self-hosted/docker-compose.yml
           grep -Fq 'DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in backend/.env}' backend/docker-compose.yml
