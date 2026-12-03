@@ -62,6 +62,7 @@ func TestPlatformAuthorizationFailsClosed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/v1/config/set", nil)
+			req.Header.Set("X-Testagram-API-Version", "1")
 			if tc.token != "" {
 				req.Header.Set("Authorization", "Bearer "+tc.token)
 			}
@@ -117,6 +118,40 @@ func TestJSONObjectValidation(t *testing.T) {
 	}
 }
 
+func TestPlatformUUIDValidation(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want bool
+	}{
+		{"550e8400-e29b-41d4-a716-446655440000", true},
+		{"550E8400-E29B-41D4-A716-446655440000", true},
+		{"not-a-uuid", false},
+		{"550e8400e29b41d4a716446655440000", false},
+		{"550e8400-e29b-41d4-a716-44665544000g", false},
+	} {
+		if got := validUUID(tc.value); got != tc.want {
+			t.Errorf("validUUID(%q) = %v, want %v", tc.value, got, tc.want)
+		}
+	}
+}
+
+func TestPlatformIdempotencyKeyValidation(t *testing.T) {
+	for _, tc := range []struct {
+		key string
+		want bool
+	}{
+		{"review:550e8400-e29b-41d4-a716-446655440001", true},
+		{"request-0123456789abcdef", true},
+		{"", false},
+		{"contains space", false},
+		{strings.Repeat("x", 161), false},
+	} {
+		if got := validIdempotencyKey(tc.key); got != tc.want {
+			t.Errorf("validIdempotencyKey(%q) = %v, want %v", tc.key, got, tc.want)
+		}
+	}
+}
+
 func TestInternalTokenStrength(t *testing.T) {
 	for _, tc := range []struct { token string; want bool }{
 		{"0123456789abcdef0123456789abcdef", true},
@@ -142,6 +177,8 @@ func TestPlatformRejectsNonObjectEventAndAuditPayloads(t *testing.T) {
 	}{
 		{"event properties array", s.events, "/v1/events", `{"event_name":"test","properties":[]}`},
 		{"event properties null", s.events, "/v1/events", `{"event_name":"test","properties":null}`},
+		{"event invalid user UUID", s.events, "/v1/events", `{"idempotency_key":"event-uuid-test","event_name":"test","user_id":"not-a-uuid","properties":{}}`},
+		{"audit invalid actor UUID", s.audit, "/v1/audit", `{"actor_id":"not-a-uuid","action":"create","resource_type":"post","resource_id":"p1","metadata":{}}`},
 		{"audit metadata array", s.audit, "/v1/audit", `{"action":"create","resource_type":"post","resource_id":"p1","metadata":[]}`},
 		{"audit blank resource", s.audit, "/v1/audit", `{"action":"create","resource_type":"post","resource_id":" ","metadata":{}}`},
 	}
@@ -149,10 +186,39 @@ func TestPlatformRejectsNonObjectEventAndAuditPayloads(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-Testagram-API-Version", "1")
 			rec := httptest.NewRecorder()
 			tc.handler(rec, req)
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("got status=%d body=%s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestPlatformAuthorizationRequiresVersionOne(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef"
+	s := &server{internal: token}
+	for _, tc := range []struct {
+		name, version string
+		want bool
+	}{
+		{name: "missing"},
+		{name: "unsupported", version: "2"},
+		{name: "correct", version: "1", want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/v1/events", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			if tc.version != "" {
+				req.Header.Set("X-Testagram-API-Version", tc.version)
+			}
+			rec := httptest.NewRecorder()
+			if got := s.authorize(rec, req); got != tc.want {
+				t.Fatalf("authorize() = %v, want %v (status=%d)", got, tc.want, rec.Code)
+			}
+			if !tc.want && rec.Code != http.StatusBadRequest {
+				t.Fatalf("unsupported version status=%d, want 400", rec.Code)
 			}
 		})
 	}
@@ -163,6 +229,7 @@ func TestPlatformAuthorizationRequiresBearerScheme(t *testing.T) {
 	s := &server{internal: token}
 	for _, header := range []string{token, "Basic " + token, "Bearer " + token + " extra"} {
 		req := httptest.NewRequest(http.MethodPost, "/v1/events", nil)
+		req.Header.Set("X-Testagram-API-Version", "1")
 		req.Header.Set("Authorization", header)
 		rec := httptest.NewRecorder()
 		if s.authorize(rec, req) {
@@ -227,6 +294,7 @@ func TestPlatformDatabaseWritesAndPublicConfigRead(t *testing.T) {
 	request := func(handler http.HandlerFunc, method, path string, body []byte) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(string(body)))
 		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Testagram-API-Version", "1")
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		handler(rec, req)
@@ -257,13 +325,40 @@ func TestPlatformDatabaseWritesAndPublicConfigRead(t *testing.T) {
 	}
 
 	eventBody, err := json.Marshal(eventRequest{
-		EventName: eventName, SessionHash: "integration-session-hash", Properties: properties,
+		IdempotencyKey: "platform-event:" + runID, EventName: eventName, SessionHash: "integration-session-hash", Properties: properties,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec := request(s.events, http.MethodPost, "/v1/events", eventBody); rec.Code != http.StatusNoContent {
 		t.Fatalf("event write status=%d body=%s, want 204", rec.Code, rec.Body.String())
+	}
+	// A retry with the same stable key and payload is acknowledged without
+	// creating a duplicate event.
+	if rec := request(s.events, http.MethodPost, "/v1/events", eventBody); rec.Code != http.StatusNoContent {
+		t.Fatalf("idempotent event retry status=%d body=%s, want 204", rec.Code, rec.Body.String())
+	}
+	// JSON key order and insignificant whitespace do not change logical identity.
+	reformattedRetry, err := json.Marshal(eventRequest{
+		IdempotencyKey: "platform-event:" + runID,
+		EventName: eventName,
+		SessionHash: "integration-session-hash",
+		Properties: json.RawMessage(`{ "source": "integration-test", "run_id": "` + runID + `" }`),
+	})
+	if err != nil { t.Fatal(err) }
+	if rec := request(s.events, http.MethodPost, "/v1/events", reformattedRetry); rec.Code != http.StatusNoContent {
+		t.Fatalf("semantically identical event retry status=%d body=%s, want 204", rec.Code, rec.Body.String())
+	}
+	conflictingEvent := eventRequest{
+		IdempotencyKey: "platform-event:" + runID,
+		EventName: eventName,
+		SessionHash: "integration-session-hash",
+		Properties: json.RawMessage(`{"run_id":"` + runID + `","source":"different-payload"}`),
+	}
+	conflictBody, err := json.Marshal(conflictingEvent)
+	if err != nil { t.Fatal(err) }
+	if rec := request(s.events, http.MethodPost, "/v1/events", conflictBody); rec.Code != http.StatusConflict {
+		t.Fatalf("reused idempotency key with different payload status=%d body=%s, want 409", rec.Code, rec.Body.String())
 	}
 
 	auditBody, err := json.Marshal(auditRequest{
@@ -311,13 +406,14 @@ func TestPlatformDatabaseOutageReturnsServiceUnavailable(t *testing.T) {
 		body    string
 	}{
 		{"config", s.configSet, "/v1/config/set", `{"key":"ci.outage","enabled":true,"public":false,"value":true}`},
-		{"event", s.events, "/v1/events", `{"event_name":"ci.outage","properties":{}}`},
+		{"event", s.events, "/v1/events", `{"idempotency_key":"ci-outage-event","event_name":"ci.outage","properties":{}}`},
 		{"audit", s.audit, "/v1/audit", `{"action":"ci.outage","resource_type":"test","resource_id":"ci-outage","metadata":{}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Authorization", "Bearer platform-db-outage-token-0123456789")
+			req.Header.Set("X-Testagram-API-Version", "1")
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 			tc.handler(rec, req)

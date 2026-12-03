@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +36,7 @@ type flagRequest struct {
 	Value   json.RawMessage `json:"value"`
 }
 type eventRequest struct {
+	IdempotencyKey string          `json:"idempotency_key,omitempty"`
 	EventName   string          `json:"event_name"`
 	UserID      *string         `json:"user_id"`
 	SessionHash string          `json:"session_hash"`
@@ -103,6 +106,10 @@ func (s *server) metrics(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "testagram_platform_audit_writes_total %d\n", s.auditWrites.Load())
 }
 func (s *server) authorize(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("X-Testagram-API-Version") != "1" {
+		http.Error(w, "unsupported API version", http.StatusBadRequest)
+		return false
+	}
 	parts := strings.Fields(r.Header.Get("Authorization"))
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") ||
 		!validInternalToken(s.internal) ||
@@ -142,7 +149,13 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.EventName = strings.TrimSpace(in.EventName)
-	if len(in.EventName) < 1 || len(in.EventName) > 160 || !validJSONObject(in.Properties) {
+	in.IdempotencyKey = strings.TrimSpace(in.IdempotencyKey)
+	if in.IdempotencyKey == "" {
+		in.IdempotencyKey = strings.TrimSpace(r.Header.Get("X-Request-ID"))
+	}
+	if len(in.EventName) < 1 || len(in.EventName) > 160 || !validJSONObject(in.Properties) ||
+		!validIdempotencyKey(in.IdempotencyKey) || len(in.SessionHash) > 256 ||
+		(in.UserID != nil && !validUUID(*in.UserID)) {
 		http.Error(w, "invalid request", 400)
 		return
 	}
@@ -150,7 +163,41 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	if in.UserID != nil {
 		userID = *in.UserID
 	}
-	_, err := s.db.Exec(r.Context(), `insert into testagram_platform.events(event_name,user_id,session_hash,properties) values($1,$2,$3,$4::jsonb)`, in.EventName, userID, in.SessionHash, string(in.Properties))
+	var canonicalProperties any
+	if err := json.Unmarshal(in.Properties, &canonicalProperties); err != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	fingerprintInput, err := json.Marshal(struct {
+		EventName string   `json:"event_name"`
+		UserID *string     `json:"user_id,omitempty"`
+		SessionHash string `json:"session_hash,omitempty"`
+		Properties any     `json:"properties"`
+	}{in.EventName, in.UserID, in.SessionHash, canonicalProperties})
+	if err != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	fingerprint := sha256.Sum256(fingerprintInput)
+	fingerprintHex := hex.EncodeToString(fingerprint[:])
+	var insertedID string
+	err = s.db.QueryRow(r.Context(), `insert into testagram_platform.events(idempotency_key,payload_hash,event_name,user_id,session_hash,properties)
+		values($1,$2,$3,$4,$5,$6::jsonb)
+		on conflict(idempotency_key) do nothing returning id::text`,
+		in.IdempotencyKey, fingerprintHex, in.EventName, userID, in.SessionHash, string(in.Properties)).Scan(&insertedID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var existingHash string
+		if lookupErr := s.db.QueryRow(r.Context(), `select payload_hash from testagram_platform.events where idempotency_key=$1`, in.IdempotencyKey).Scan(&existingHash); lookupErr != nil {
+			http.Error(w, "database unavailable", 503)
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(existingHash), []byte(fingerprintHex)) != 1 {
+			http.Error(w, "idempotency key already used for a different event", http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if err != nil {
 		http.Error(w, "database unavailable", 503)
 		return
@@ -172,7 +219,8 @@ func (s *server) audit(w http.ResponseWriter, r *http.Request) {
 	in.Action = strings.TrimSpace(in.Action)
 	in.ResourceType = strings.TrimSpace(in.ResourceType)
 	in.ResourceID = strings.TrimSpace(in.ResourceID)
-	if len(in.Action) < 1 || len(in.Action) > 160 || len(in.ResourceType) < 1 || len(in.ResourceType) > 160 || in.ResourceID == "" || !validJSONObject(in.Metadata) {
+	if len(in.Action) < 1 || len(in.Action) > 160 || len(in.ResourceType) < 1 || len(in.ResourceType) > 160 || in.ResourceID == "" || !validJSONObject(in.Metadata) ||
+		(in.ActorID != nil && !validUUID(*in.ActorID)) {
 		http.Error(w, "invalid request", 400)
 		return
 	}
@@ -226,6 +274,35 @@ func validJSONObject(raw json.RawMessage) bool {
 	if len(raw) == 0 || !json.Valid(raw) { return false }
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil || object == nil { return false }
+	return true
+}
+
+func validUUID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	for i, c := range value {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if c != '-' { return false }
+			continue
+		}
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func validIdempotencyKey(key string) bool {
+	if len(key) < 1 || len(key) > 160 {
+		return false
+	}
+	for _, c := range key {
+		if !(c == '-' || c == '_' || c == '.' || c == ':' ||
+			(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			return false
+		}
+	}
 	return true
 }
 
