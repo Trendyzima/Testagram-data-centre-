@@ -88,7 +88,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: Trendyzima/Testagram-backend-
-          ref: a37d63905a6ed0f8a2c9ec1166b8748dce57ee1c
+          ref: 3f1ed2b744a825f1040667d8600f273610916d23
           path: backend-source
           persist-credentials: false
       - name: Verify canonical Backend Federation schema contract
@@ -105,6 +105,7 @@ jobs:
           test -f backend-source/migrations/20261121_native_staff_webauthn.sql
           test -f backend-source/migrations/20261128_native_staff_webauthn_dual_control.sql
           test -f backend-source/migrations/20261129_native_staff_webauthn_approver_permission_revalidation.sql
+          test -f backend-source/migrations/20261204_native_staff_webauthn_approval_credentials.sql
           test -f backend-source/migrations/20261120_native_verification_decider.sql
           python - <<'PY'
           from pathlib import Path
@@ -627,6 +628,8 @@ jobs:
           done
           # Apply the append-only sensitive-action hardening only after all
           # native identity, staff-console and WebAuthn prerequisites exist.
+          approval_columns="$(docker exec testagram-postgres psql -U postgres -d testagram -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='testagram_auth' AND table_name='native_sensitive_action_approvals' AND column_name IN ('webauthn_rpid','webauthn_credential_id')")"
+          test "$approval_columns" = "2"
           echo "Applying deferred canonical Backend migration: backend-source/migrations/061_native_sensitive_action_integrity.sql"
           docker exec -i testagram-postgres psql -U postgres -d testagram -v ON_ERROR_STOP=1 < backend-source/migrations/061_native_sensitive_action_integrity.sql
           echo "Applying deferred canonical Backend migration: backend-source/migrations/062_testagram_knowledge_engine.sql"
