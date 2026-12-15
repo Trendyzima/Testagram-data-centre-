@@ -29,6 +29,7 @@ jobs:
       FEDERATION_DATABASE_USER: testagram_federation_ci
       FEDERATION_DATABASE_PASSWORD: ci-federation-db-password-only
       FEDERATION_DATABASE_URL: postgresql://testagram_federation_ci:ci-federation-db-password-only@federation-db:5432/testagram_federation?sslmode=disable
+      FEDERATION_ACTOR_KEY_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
       FEDERATION_PUBLIC_BASE_URL: https://testagram.site
       FEDERATION_INSTANCE_DOMAIN: testagram.site
       CADDY_IMAGE: caddy:2.10-alpine
@@ -383,6 +384,8 @@ jobs:
           assert "edge:" in federation and "aliases: [federation]" in federation, "Federation must join the Caddy edge network with the stable federation upstream alias"
           assert "expose: [\"8081\"]" in federation, "Federation must remain private; do not publish a host port"
           assert "FEDERATION_PUBLIC_BASE_URL=https://testagram.site" in env_example, "runtime example must use the canonical apex"
+          assert "FEDERATION_ACTOR_KEY_ENCRYPTION_KEY: ${FEDERATION_ACTOR_KEY_ENCRYPTION_KEY:?Set FEDERATION_ACTOR_KEY_ENCRYPTION_KEY in backend/.env}" in federation, "Federation must receive the required actor-key encryption key"
+          assert "FEDERATION_ACTOR_KEY_ENCRYPTION_KEY=REPLACE_WITH_BASE64_ENCODED_32_BYTE_RANDOM_KEY" in env_example, "runtime example must document the encryption key without a real secret"
           assert "name: ${TESTAGRAM_EDGE_NETWORK:-testagram-self-hosted_edge}" in compose, "Federation edge network must default to the Backend Caddy network"
           print("Canonical apex Federation overlay and private-edge contract: PASS")
           PY
