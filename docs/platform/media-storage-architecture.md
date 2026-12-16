@@ -96,3 +96,12 @@ The repository currently has opt-in Go live-provider tests (`TESTAGRAM_LIVE_MEDI
 - [ ] Measured restore RPO/RTO and an operator rollback/recovery runbook are approved.
 
 Until these gates pass, keep `FRESH_MEDIA_ENABLED=false` and retention disabled/dry-run. Do not claim production media readiness or full disaster-recovery readiness.
+
+
+## Blogger publishing is a separate canonical media domain
+
+The B2-primary/R2-replica topology described above is the Testagram-native media service. It is not the canonical binary store for public creator media that is published through Blogger. For Blogger publishing, each creator's own connected Blogger blog is the canonical host: approved image ingestion is performed through the Blogger Mail2Blogger workflow, and native Blogger videos are uploaded through Blogger's documented editor and then synchronized/verified by the Blogger integration. The main Blogger integration repository owns that publishing contract.
+
+The Data Centre must not become a silent fallback or replica for Blogger-owned public post media. Its B2/R2 upload grants, replica ledger, checksums and CDN origin contract remain available only to native Testagram media intents authorized by the Backend. Private messages, identity evidence and private communities must retain their own private authorization/namespace boundaries and must never be exposed as public Blogger media.
+
+Cross-repository rule: the Backend chooses the media authority based on product intent and visibility before issuing a storage grant. A media file's MIME type alone does not determine whether Blogger, private native storage, identity evidence storage or an explicitly opted-in external provider is appropriate.
