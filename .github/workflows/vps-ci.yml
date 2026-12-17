@@ -89,7 +89,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: Trendyzima/Testagram-backend-
-          ref: 3f1ed2b744a825f1040667d8600f273610916d23
+          ref: faf8f33cb43214e413ba199835c9084155730eb0
           path: backend-source
           persist-credentials: false
       - name: Verify canonical Backend Federation schema contract
