@@ -1,4 +1,4 @@
-name: Data Centre media provider staging acceptance
+name: Legacy media-provider staging validation (writes disabled)
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   media-provider-lifecycle:
-    if: inputs.confirm_staging_provider_writes == true
+    if: false # Retired: Blogger is canonical public media; no separate storage-provider writes.
     name: General-media B2/R2 replication and B2-only identity-evidence lifecycle
     runs-on: ubuntu-latest
     environment: media-staging
