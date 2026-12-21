@@ -1,4 +1,4 @@
-name: Publish digest-pinned Data Centre media runtime images
+name: Validate legacy Data Centre images (publication disabled)
 
 on:
   push:
@@ -16,7 +16,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: testagram-data-centre-runtime-images

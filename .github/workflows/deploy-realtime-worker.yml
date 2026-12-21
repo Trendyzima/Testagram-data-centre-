@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   deploy:
-    if: inputs.confirm_production_deploy == true
+    if: false # Retired: Main owns realtime/API runtime; no Data Centre Worker deployment.
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 15
