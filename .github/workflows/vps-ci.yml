@@ -1,4 +1,4 @@
-name: testagram-vps-ci
+name: Legacy VPS source validation (temporary GitHub runners only)
 on:
   push:
     paths: ["go.mod","go.sum","control-plane/**","node-agent/**","internal/**","migrations/**","android-node/**","backend/**","vps/**","docs/platform/**","scripts/validate-testagram-platform-contracts.sh","scripts/validate-testagram-runtime-integration.py","scripts/validate-platform-openapi.py","scripts/migrate-data-centre.sh","scripts/provision-media-database.sh",".github/workflows/vps-ci.yml",".github/workflows/media-provider-smoke.yml",".github/workflows/media-provider-staging-acceptance.yml",".github/workflows/media-provider-staging-acceptance.yml",".github/workflows/publish-runtime-images.yml"]
@@ -769,6 +769,7 @@ jobs:
           docker compose -f backend/docker-compose.yml exec -T worker wget -q -O - http://127.0.0.1:8091/readyz
 
   android:
+    if: false # Retired: no Android storage-node product or VPS dependency.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
