@@ -1,3 +1,5 @@
+> **ARCHITECTURE STATUS — HISTORICAL / SUPPORTING SOURCE INVENTORY ONLY (2026-12-21).** This repository does not own active Testagram production storage, media processing, notification, realtime, hosting or VPS operations. The authoritative product runtime is `Trendyzima/blogger-and-GitHub-` (Main Worker/Pages/D1); public member media remains in each member's own Blogger blog. Preserve this repository's historical designs and source for audit/reuse only. Do not provision VPS/VMs, node agents, Compose stacks, HLS services, independent databases, media origins or production routes from these files. GitHub Actions is the automation/orchestration plane, not a persistent runtime. Google AI, where approved, is integrated through Main's secured server-side adapter.
+
 # Testagram Platform Service Catalogue
 
 Purpose: make service ownership, API contracts, health checks, data durability, and provider substitution explicit.
