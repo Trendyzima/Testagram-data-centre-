@@ -1,5 +1,14 @@
 > **ARCHITECTURE STATUS — HISTORICAL / SUPPORTING SOURCE INVENTORY ONLY (2026-12-21).** This repository does not own active Testagram production storage, media processing, notification, realtime, hosting or VPS operations. The authoritative product runtime is `Trendyzima/blogger-and-GitHub-` (Main Worker/Pages/D1); public member media remains in each member's own Blogger blog. Preserve this repository's historical designs and source for audit/reuse only. Do not provision VPS/VMs, node agents, Compose stacks, HLS services, independent databases, media origins or production routes from these files. GitHub Actions is the automation/orchestration plane, not a persistent runtime. Google AI, where approved, is integrated through Main's secured server-side adapter.
 
+# Historical service catalogue — non-operational
+
+**Read this file as an archive, not as an implementation or deployment guide.** Every service, ownership table, health check, database description, provider and deployment command below records a historical design or experiment. None of it authorizes provisioning, starting, publishing, routing, restoring or connecting an independent Testagram service.
+
+The current product has one production runtime: `Trendyzima/blogger-and-GitHub-` (Cloudflare Worker/Pages/D1). There is no VPS dependency. GitHub Actions is the automation plane, not a persistent runtime. Each member's own Blogger blog remains the canonical public media origin. Google AI capabilities, where approved, are integrated through Main's secured server-side adapter.
+
+Preserve this catalogue for audit and migration archaeology. Do not execute the legacy commands or use the historical "Implemented" labels as evidence of current deployment.
+> **ARCHITECTURE STATUS — HISTORICAL / SUPPORTING SOURCE INVENTORY ONLY (2026-12-21).** This repository does not own active Testagram production storage, media processing, notification, realtime, hosting or VPS operations. The authoritative product runtime is `Trendyzima/blogger-and-GitHub-` (Main Worker/Pages/D1); public member media remains in each member's own Blogger blog. Preserve this repository's historical designs and source for audit/reuse only. Do not provision VPS/VMs, node agents, Compose stacks, HLS services, independent databases, media origins or production routes from these files. GitHub Actions is the automation/orchestration plane, not a persistent runtime. Google AI, where approved, is integrated through Main's secured server-side adapter.
+
 # Testagram Platform Service Catalogue
 
 Purpose: make service ownership, API contracts, health checks, data durability, and provider substitution explicit.
