@@ -1,4 +1,4 @@
-name: Validate legacy Data Centre images (publication disabled)
+name: Legacy Data Centre runtime image publication (disabled)
 
 on:
   push:
@@ -23,7 +23,8 @@ concurrency:
 
 jobs:
   publish:
-    name: Publish ${{ matrix.name }} runtime image
+    if: false # Retired: Data Centre runtime images are not part of the single-Main Testagram architecture.
+    name: Legacy ${{ matrix.name }} image validation (not published)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -46,13 +47,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Compute immutable image tags and provenance labels
         id: meta
         uses: docker/metadata-action@v5
@@ -66,14 +60,14 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
 
-      - name: Build and publish immutable runtime image
+      - name: Build legacy image without publishing
         id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64
-          push: true
+          push: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           provenance: true
