@@ -1,3 +1,5 @@
+> **ARCHIVED / NOT A TESTAGRAM PRODUCTION SERVICE.** This realtime Worker is preserved as historical source for audit only. It is not an approved runtime or deployment target. The deployment claims and hostnames in the historical notes below are superseded: Main (`blogger-and-GitHub-`) owns production identity, authorization, messaging APIs and runtime; do not deploy this Worker, provision its Durable Objects, or restore the retired `testagram.site` route. The obsolete route has been removed from `wrangler.toml`. Any future realtime capability must be implemented through a separately reviewed Main-owned design and versioned API contract.
+
 # Testagram realtime edge (Cloudflare Durable Objects)
 
 This Worker is a transport layer only. Testagram Backend native authentication and PostgreSQL session state establish user identity; Backend remains the authorization and canonical data authority; the configured PostgreSQL conversation store holds durable conversations and messages. Durable Objects coordinate live WebSocket sessions and fan-out, not canonical message history.
