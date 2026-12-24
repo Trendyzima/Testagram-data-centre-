@@ -1,3 +1,7 @@
+> **ARCHIVED / NOT A TESTAGRAM PRODUCTION SERVICE.** This standalone component is preserved for forensic comparison only. It is not an approved runtime, database, identity authority, notification service, compute scheduler, storage node or deployment target. Do not start, deploy, enroll or wire it into production. Main/Cloudflare owns product state, identity, authorization, notifications, configuration and deployment. The only permitted VPS workload is the separate metadata-only Blogger feed ingestion worker in `Trendyzima/Testagram-backend-`, with a maximum four-hour scratch TTL and no video-byte storage, processing or serving.
+
+The former PostgreSQL-backed notification API, session checks and event stream are not a production notification path. Use Main's existing D1-backed notification APIs and authorization.
+
 # Notification service
 
 Private Testagram notification API and streaming service.
