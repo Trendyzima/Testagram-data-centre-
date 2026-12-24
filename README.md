@@ -1,4 +1,4 @@
-> **ARCHITECTURE STATUS — HISTORICAL / SUPPORTING SOURCE INVENTORY ONLY (2026-12-21).** This repository is a supporting tenth integration participant and historical source inventory only. It does not own production runtime, storage, media processing, notification, realtime, hosting or VPS operations. The separately approved VPS role is limited to temporary video-feed metadata ingestion/staging in Testagram-backend, with a maximum four-hour TTL; Data Centre does not host or control that worker. The authoritative product runtime is `Trendyzima/blogger-and-GitHub-` (Main Worker/Pages/D1); public member media remains in each member's own Blogger blog. Preserve this repository's historical designs and source for audit/reuse only. Do not provision VPS/VMs, node agents, Compose stacks, HLS services, independent databases, media origins or production routes from these files. GitHub Actions is the automation/orchestration plane, not a persistent runtime. Google AI, where approved, is integrated through Main's secured server-side adapter.
+> **ARCHITECTURE STATUS — HISTORICAL / SUPPORTING SOURCE INVENTORY ONLY (2026-12-21).** This repository is the tenth supporting integration participant for offline data-lifecycle, migration, retention, deletion, recovery, privacy and resource-boundary conformance, alongside its historical source inventory. It does not own production runtime, storage, media processing, notification, realtime, hosting or VPS operations. The separately approved VPS role is limited to temporary video-feed metadata ingestion/staging in Testagram-backend, with a maximum four-hour TTL; Data Centre does not host or control that worker. The authoritative product runtime is `Trendyzima/blogger-and-GitHub-` (Main Worker/Pages/D1); public member media remains in each member's own Blogger blog. Preserve this repository's historical designs and source for audit/reuse only. Do not provision VPS/VMs, node agents, Compose stacks, HLS services, independent databases, media origins or production routes from these files. GitHub Actions is the automation/orchestration plane, not a persistent runtime. Google AI, where approved, is integrated through Main's secured server-side adapter.
 
 # Testagram Data Centre — historical source archive
 
@@ -11,6 +11,7 @@ This repository preserves historical infrastructure, storage, media-processing, 
 - **API contracts:** [Trendyzima/testagram-api](https://github.com/Trendyzima/testagram-api), build-time contracts only.
 - **Android client:** [Trendyzima/testagram-flutter-client-](https://github.com/Trendyzima/testagram-flutter-client-), which calls Main.
 - **Automation and ranking evaluation:** [Trendyzima/actions-rank](https://github.com/Trendyzima/actions-rank), using GitHub Actions only.
+- **Data lifecycle and resilience conformance:** this repository supplies migration, retention, deletion, recovery, privacy and resource-boundary fixtures; Main remains the only runtime and data authority.
 - **Federation and media compatibility:** [Trendyzima/federation](https://github.com/Trendyzima/federation) and [Trendyzima/cdn-](https://github.com/Trendyzima/cdn-), protocol/compatibility sources only.
 
 ## Explicitly not part of the product architecture
@@ -30,7 +31,7 @@ An individual component may be extracted only after its owner, contract, privacy
 
 ## Ten-repository integration
 
-This repository is the tenth supporting integration participant alongside the nine core product repositories. It participates in read-only source inventory and boundary conformance through an immutable commit pin in Actions Rank. It does not become a tenth product runtime or a data-plane dependency.
+This repository is the tenth supporting integration participant alongside the nine core product repositories. It supplies offline conformance fixtures and historical source evidence through an immutable Actions Rank commit pin; the receiver writes only its own metadata acknowledgment. It does not become a tenth product runtime or a data-plane dependency.
 
 - API registry: `Trendyzima/testagram-api` records the nine core product repositories separately from this supporting participant.
 - CI enforcement: `Trendyzima/actions-rank` checks this repository at a full immutable commit SHA and rejects activation of historical independent databases, media origins, realtime services, FFmpeg/HLS workers, node agents or deployment stacks.
