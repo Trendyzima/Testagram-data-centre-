@@ -24,7 +24,8 @@
 
 The repository contains older designs and implementations for:
 
-- PostgreSQL/Neon-backed backend and realtime messaging;
+- PostgreSQL/Neon-backed backend, notification and platform APIs, maintenance worker and realtime messaging;
+- VPS node-control-plane, Android removable-storage node, Linux compute/storage agent and watchdog Compose activation;
 - independent storage providers and object-storage media delivery;
 - FFmpeg/HLS/video-worker processing;
 - node-agent, Compose, VPS and self-hosted infrastructure;
