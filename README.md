@@ -10,7 +10,8 @@ This repository preserves historical infrastructure, storage, media-processing, 
 - **Canonical public media:** each member's own connected Blogger blog. Main verifies ownership and stores lifecycle/reference metadata; this repository must not store, copy, transform or re-host public media binaries.
 - **API contracts:** [Trendyzima/testagram-api](https://github.com/Trendyzima/testagram-api), build-time contracts only.
 - **Android client:** [Trendyzima/testagram-flutter-client-](https://github.com/Trendyzima/testagram-flutter-client-), which calls Main.
-- **Automation and ranking evaluation:** [Trendyzima/actions-rank](https://github.com/Trendyzima/actions-rank), using GitHub Actions only.\n- **Data lifecycle and resilience conformance:** this repository supplies migration, retention, deletion, recovery, privacy and resource-boundary fixtures; Main remains the only runtime and data authority.
+- **Automation and ranking evaluation:** [Trendyzima/actions-rank](https://github.com/Trendyzima/actions-rank), using GitHub Actions only.
+- **Data lifecycle and resilience conformance:** this repository supplies migration, retention, deletion, recovery, privacy and resource-boundary fixtures; Main remains the only runtime and data authority.
 - **Federation and media compatibility:** [Trendyzima/federation](https://github.com/Trendyzima/federation) and [Trendyzima/cdn-](https://github.com/Trendyzima/cdn-), protocol/compatibility sources only.
 
 ## Explicitly not part of the product architecture
