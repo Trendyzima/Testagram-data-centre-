@@ -1,3 +1,7 @@
+> **ARCHIVED / NOT A TESTAGRAM PRODUCTION SERVICE.** This standalone component is preserved for forensic comparison only. It is not an approved runtime, database, identity authority, notification service, compute scheduler, storage node or deployment target. Do not start, deploy, enroll or wire it into production. Main/Cloudflare owns product state, identity, authorization, notifications, configuration and deployment. The only permitted VPS workload is the separate metadata-only Blogger feed ingestion worker in `Trendyzima/Testagram-backend-`, with a maximum four-hour scratch TTL and no video-byte storage, processing or serving.
+
+The Linux compute/storage node agent and watchdog Compose activation are retired reference code. Do not enroll VPS/computer nodes, run workload scheduling, activate watchdog Compose stacks or provision remote storage replicas.
+
 # Testagram computer node agent
 
 The current node agent targets Linux computers. Do not enroll Windows or macOS machines until platform-specific filesystem and container-runtime adapters are implemented and tested.
