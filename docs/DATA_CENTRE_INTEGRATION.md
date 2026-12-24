@@ -15,7 +15,7 @@
 ## How Data Centre is fused
 
 1. API contracts register Data Centre as a supporting integration participant separately from the nine core product repositories.
-2. Actions Rank checks Data Centre using a full immutable commit SHA and read-only checkout.
+2. Actions Rank checks Data Centre using a full immutable commit SHA and read-only checkout. The Data Centre's own mesh receiver may write only its event-specific metadata acknowledgment to its own `testagram-mesh-acknowledgments` branch using its repository-scoped token; it cannot write source files, other repositories, production state or secrets.
 3. CI verifies that historical infrastructure source remains non-production and that prohibited legacy services are not activated by integration workflows.
 4. Any reusable behavior is extracted only after review, contract publication and a targeted implementation in Main.
 5. A fresh event must be accepted by all ten registered integration participants before the expanded CI mesh is described as complete.
