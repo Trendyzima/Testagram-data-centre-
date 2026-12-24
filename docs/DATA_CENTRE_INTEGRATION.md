@@ -30,7 +30,7 @@ The repository contains older designs and implementations for:
 - node-agent, Compose, VPS and self-hosted infrastructure;
 - notification, AI and service gateway experiments.
 
-These remain available for forensic comparison. They are not approved runtime dependencies and must not be started, deployed, or wired into production as-is. Their existence is not evidence of current deployment, health, security, data integrity, or operational readiness.
+These remain available for forensic comparison. They are not approved runtime dependencies and must not be started, deployed, or wired into production as-is. The historical realtime Worker README's deployment instructions are superseded, and its obsolete `realtime.testagram.site` route has been removed from Wrangler configuration; the CI workflow is dry-run only. Their existence is not evidence of current deployment, health, security, data integrity, or operational readiness.
 
 ## Extraction rules
 
