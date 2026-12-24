@@ -1,0 +1,53 @@
+# Data Centre integration boundary
+
+## Role
+
+`Trendyzima/Testagram-data-centre-` is repository 10 in the integration programme and a supporting source/conformance repository. The nine core product repositories remain unchanged. Data Centre is not a product runtime, independent data centre, API server, database authority, identity authority, durable media origin, or production deployment target.
+
+## Approved platform boundaries
+
+- Main (`Trendyzima/blogger-and-GitHub-`) remains the sole production application/runtime, API, identity/session authority, Cloudflare Worker/Pages/D1 owner, social-state authority and deployment authority.
+- Each member owns and publishes public media through their own connected Blogger blog. Blogger remains the durable public media origin.
+- Cloudflare/D1 is the durable platform state layer. No Data Centre database, Postgres/Neon service, MinIO, R2/B2 bucket, or object-storage replica is introduced by this repository.
+- The only permitted VPS role is the separately owned temporary video-feed ingestion/injection and staging worker in `Trendyzima/Testagram-backend-`: metadata-only, bounded quotas/spool, maximum four-hour TTL, delete after Main acknowledgement, no durable media bytes, no general-purpose backend. Data Centre does not run or own that VPS worker.
+- Flutter consumes Main's reviewed API. Federation, CDN compatibility, ranking research and Community Notes remain separately owned by their core repositories.
+
+## How Data Centre is fused
+
+1. API contracts register Data Centre as a supporting integration participant separately from the nine core product repositories.
+2. Actions Rank checks Data Centre using a full immutable commit SHA and read-only checkout.
+3. CI verifies that historical infrastructure source remains non-production and that prohibited legacy services are not activated by integration workflows.
+4. Any reusable behavior is extracted only after review, contract publication and a targeted implementation in Main.
+5. A fresh event must be accepted by all ten registered integration participants before the expanded CI mesh is described as complete.
+
+## Historical source disposition
+
+The repository contains older designs and implementations for:
+
+- PostgreSQL/Neon-backed backend and realtime messaging;
+- independent storage providers and object-storage media delivery;
+- FFmpeg/HLS/video-worker processing;
+- node-agent, Compose, VPS and self-hosted infrastructure;
+- notification, AI and service gateway experiments.
+
+These remain available for forensic comparison. They are not approved runtime dependencies and must not be started, deployed, or wired into production as-is. The historical realtime Worker README's deployment instructions are superseded, and its obsolete `realtime.testagram.site` route has been removed from Wrangler configuration; the CI workflow is dry-run only. Their existence is not evidence of current deployment, health, security, data integrity, or operational readiness.
+
+## Extraction rules
+
+- Do not copy whole services or migrate old databases as a shortcut.
+- Preserve all source and migration history; do not delete historical material during integration.
+- Extract only the smallest compatible unit with a clear owner, versioned contract, privacy/security review, test coverage and rollback path.
+- Reuse existing Main implementations where present; do not duplicate endpoints, tables, workers or client features.
+- Keep all credentials and user data out of CI events and receipts.
+- No Data Centre runtime may be added to production without a separate explicit architecture decision.
+
+## Completion criteria
+
+Data Centre's repository-level integration is complete only when:
+- its immutable source pin is current and verified;
+- API registry and acknowledgment/event schemas include the tenth participant;
+- Actions Rank boundary checks pass;
+- all ten repositories accept the same fresh event and digest;
+- the nine core repository architecture and Main-only runtime audit continue to pass.
+
+A successful CI source audit is not proof of production deployment or ten-of-ten event delivery.
