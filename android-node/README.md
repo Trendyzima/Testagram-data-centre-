@@ -1,3 +1,7 @@
+> **ARCHIVED / NOT A TESTAGRAM PRODUCTION SERVICE.** This standalone component is preserved for forensic comparison only. It is not an approved runtime, database, identity authority, notification service, compute scheduler, storage node or deployment target. Do not start, deploy, enroll or wire it into production. Main/Cloudflare owns product state, identity, authorization, notifications, configuration and deployment. The only permitted VPS workload is the separate metadata-only Blogger feed ingestion worker in `Trendyzima/Testagram-backend-`, with a maximum four-hour scratch TTL and no video-byte storage, processing or serving.
+
+The removable-SD-card Android storage node and its local media server are retired reference code. Do not enroll phones, attach removable storage, expose tunnels or count this storage toward Testagram capacity.
+
 # Testagram Android Node B
 
 Node B is a **storage-only Android node**. The removable SD card is the authoritative media volume. Internal phone storage is not a media fallback.
