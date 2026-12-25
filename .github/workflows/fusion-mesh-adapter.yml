@@ -29,3 +29,13 @@ jobs:
       orchestrator_ref: 3938c8377da6b06771a431e5663e74afd8bc4144
       event_payload: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload) || '{}' }}
       dispatch_action: ${{ github.event_name == 'repository_dispatch' && github.event.action || '' }}
+
+  media-boundary:
+    name: Blogger binaries and Cloudflare metadata boundary
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify current media authority without running legacy storage services
+        run: bash scripts/validate-blogger-cloudflare-media-boundary.sh
