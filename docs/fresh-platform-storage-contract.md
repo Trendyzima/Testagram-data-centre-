@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED FOR TESTAGRAM PRODUCTION.** The B2/R2/MinIO multi-origin architecture below is retained as historical engineering material only. It is not an approved production storage plan and must not be deployed for Blueski/Testagram creator media. The current authority is Blogger for media binaries and Cloudflare D1 for metadata, as defined in [BLOGGER_CLOUDFLARE_MEDIA_BOUNDARY.md](BLOGGER_CLOUDFLARE_MEDIA_BOUNDARY.md).
+
 # Fresh Testagram platform — storage contract
 
 This repository owns deployment, storage placement and node operations. Testagram Backend owns canonical user identity, native PostgreSQL authentication sessions, product authorization and social/application records. Federation owns ActivityPub protocol state and Algorithm ranks only Backend-authorized candidate IDs. The Data Centre storage plane supplies infrastructure and media mechanics; it is not an identity provider or canonical product database. A configured storage or analytics database alone does not change ownership. No external identity-provider service or fallback is part of the supported architecture.
