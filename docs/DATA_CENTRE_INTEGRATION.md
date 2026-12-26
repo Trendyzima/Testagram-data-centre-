@@ -14,7 +14,7 @@
 
 ## How Data Centre is fused
 
-1. API contracts register Data Centre as a supporting integration participant separately from the nine core product repositories.
+1. API contracts register Data Centre as the tenth integrated repository with a supporting conformance role.
 2. Actions Rank checks Data Centre using a full immutable commit SHA and read-only checkout. The Data Centre's own mesh receiver may write only its event-specific metadata acknowledgment to its own `testagram-mesh-acknowledgments` branch using its repository-scoped token; it cannot write source files, other repositories, production state or secrets.
 3. CI verifies retention/expiry/deletion/recovery/privacy/resource-boundary fixtures, proves archived infrastructure remains non-production and rejects activation of prohibited services.
 4. New capabilities are implemented cleanly in their designated owning organ against published contracts; historical services and databases are not transplanted.
