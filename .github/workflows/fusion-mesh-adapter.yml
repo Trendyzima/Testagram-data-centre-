@@ -39,3 +39,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify current media authority without running legacy storage services
         run: bash scripts/validate-blogger-cloudflare-media-boundary.sh
+
+  main-push-verification:
+    if: github.event_name == 'push'
+    name: Call Main's reusable ten-node event orchestrator
+    uses: Trendyzima/blogger-and-GitHub-/.github/workflows/blueski-event-orchestrator.yml@8b3410705695e25aa228e28cd81114f0a694eeb2
+    with:
+      producer: data-centre
+      source_commit: ${{ github.sha }}
+      contract_version: "1"
+    permissions:
+      contents: read
