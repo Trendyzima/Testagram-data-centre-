@@ -2,7 +2,7 @@
 
 ## Role
 
-`Trendyzima/Testagram-data-centre-` is repository 10 in the integration programme and owns the supporting data-lifecycle and resilience-conformance workstream: historical source inventory plus offline migration, retention, expiry, deletion, recovery, privacy, resource-boundary and prohibited-runtime fixtures. The nine core product repositories remain unchanged. Data Centre is not a product runtime, independent data centre, API server, database authority, identity authority, durable media origin, or production deployment target.
+`Trendyzima/Testagram-data-centre-` is the tenth integrated organ in the new ten-repository Blueski/Testagram platform. It owns supporting data-lifecycle and resilience-conformance work: retention, expiry, deletion, recovery, privacy, resource-boundary and prohibited-runtime fixtures. The platform is greenfield; no legacy service or data is imported. Data Centre is not a product runtime, independent data centre, API server, database authority, identity authority, durable media origin, or production deployment target.
 
 ## Approved platform boundaries
 
@@ -16,8 +16,8 @@
 
 1. API contracts register Data Centre as a supporting integration participant separately from the nine core product repositories.
 2. Actions Rank checks Data Centre using a full immutable commit SHA and read-only checkout. The Data Centre's own mesh receiver may write only its event-specific metadata acknowledgment to its own `testagram-mesh-acknowledgments` branch using its repository-scoped token; it cannot write source files, other repositories, production state or secrets.
-3. CI verifies migration/retention/deletion/recovery/privacy/resource-boundary fixtures, proves historical infrastructure remains non-production and rejects activation of prohibited legacy services.
-4. Any reusable behavior is extracted only after review, contract publication and a targeted implementation in Main.
+3. CI verifies retention/expiry/deletion/recovery/privacy/resource-boundary fixtures, proves archived infrastructure remains non-production and rejects activation of prohibited services.
+4. New capabilities are implemented cleanly in their designated owning organ against published contracts; historical services and databases are not transplanted.
 5. A fresh event must be accepted by all ten registered integration participants before the expanded CI mesh is described as complete.
 
 ## Historical source disposition
@@ -33,11 +33,11 @@ The repository contains older designs and implementations for:
 
 These remain available for forensic comparison. The media service, standalone video platform and FFmpeg video worker now carry explicit archive-only banners. They are not approved runtime dependencies and must not be started, deployed, or wired into production as-is. The historical realtime Worker README's deployment instructions are superseded, and its obsolete `realtime.testagram.site` route has been removed from Wrangler configuration; the CI workflow is dry-run only. Their existence is not evidence of current deployment, health, security, data integrity, or operational readiness.
 
-## Extraction rules
+## Greenfield implementation rules
 
-- Do not copy whole services or migrate old databases as a shortcut.
-- Preserve all source and migration history; do not delete historical material during integration.
-- Extract only the smallest compatible unit with a clear owner, versioned contract, privacy/security review, test coverage and rollback path.
+- Do not copy historical services or bring old database state into the new platform.
+- Preserve historical source artifacts for audit; do not use them as runtime dependencies or data sources.
+- Build new functionality in the designated owning repository with a versioned contract, privacy/security review and test coverage.
 - Reuse existing Main implementations where present; do not duplicate endpoints, tables, workers or client features.
 - Keep all credentials and user data out of CI events and receipts.
 - No Data Centre runtime may be added to production without a separate explicit architecture decision.
@@ -49,6 +49,6 @@ Data Centre's repository-level integration is complete only when:
 - API registry and acknowledgment/event schemas include the tenth participant;
 - Actions Rank boundary checks pass;
 - all ten repositories accept the same fresh event and digest;
-- the nine core repository architecture and Main-only runtime audit continue to pass.
+- the ten-organ architecture and Main-only runtime audit continue to pass.
 
 A successful CI source audit is not proof of production deployment or ten-of-ten event delivery.
