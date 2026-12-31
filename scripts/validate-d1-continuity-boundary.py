@@ -83,6 +83,7 @@ for token in ("func CanFailback", "healthyProbeCount < 3", "reconciliationComple
 # user identifiers, OAuth grants, content or media bytes.
 event_types = set(api_schema.get("properties", {}).get("type", {}).get("enum", []))
 required_events = {
+    "blogger.post.published",
     "blogger.blogs.reconcile.applied",
     "continuity.d1.quota.observed",
     "continuity.vps.job.accepted",
