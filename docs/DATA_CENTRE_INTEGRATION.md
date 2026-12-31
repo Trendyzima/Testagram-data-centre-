@@ -42,6 +42,24 @@ These remain available for forensic comparison. The media service, standalone vi
 - Keep all credentials and user data out of CI events and receipts.
 - No Data Centre runtime may be added to production without a separate explicit architecture decision.
 
+## D1 continuity conformance
+
+The supporting conformance suite also verifies the current write-continuity boundary across the owning repositories:
+
+- Main's D1-backed service-event outbox, signed per-consumer delivery, digest-bound acknowledgments, lease fencing, retry ceiling and operational metrics.
+- The Backend journal's explicit reaction and Blogger reconciliation allowlist, durable bounds and prohibition on direct D1/SQL access.
+- Quota failback proof requiring fresh exact evidence, a new provider window, healthy primary probes and completed reconciliation; a clock rollover alone is insufficient.
+- The API lifecycle event registry for Blogger reconciliation, D1 quota, VPS journal, replay and failback observations.
+- Data Centre's continuing role as an offline, read-only conformance participant rather than a product runtime or second data authority.
+
+Run locally with `MAIN_SOURCE_ROOT`, `BACKEND_SOURCE_ROOT` and `API_CONTRACT_ROOT` pointing to read-only source checkouts:
+
+```sh
+python3 scripts/validate-d1-continuity-boundary.py
+```
+
+The D1 continuity conformance workflow runs this check on changes. It does not deploy services, apply migrations, access production data, provision infrastructure or activate webhook endpoints.
+
 ## Completion criteria
 
 Data Centre's repository-level integration is complete only when:
