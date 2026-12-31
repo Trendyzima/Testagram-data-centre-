@@ -42,7 +42,7 @@ for token in (
     "X-Testagram-Event-Digest", "X-Testagram-Signature", "X-Testagram-Ack-Signature",
     "active_key_id", "lease_generation", "MAX_ATTEMPTS", "Retry-After",
     "serviceEventOutboxMetrics", "acknowledgment_failures", "purgeAcknowledgedServiceEvents",
-    "correlation_id: string", "event.version !== 1", "CORRELATION.test(event.correlation_id)", "const ID = /^evt_[a-f0-9]{32}$/", "now - 30 * 86400", "terminal_at<=?",
+    "correlation_id: string", "event.version !== 1", "CORRELATION.test(event.correlation_id)", "const ID = /^evt_[a-f0-9]{32}$/", "now - 30 * 86400", "terminal_at<=?", "Number.isFinite(dateMs)",
     "const EVENT_TYPES = new Set", "function validEventData", "!EVENT_TYPES.has(event.type)",
 ):
     if token not in outbox and token not in worker:
