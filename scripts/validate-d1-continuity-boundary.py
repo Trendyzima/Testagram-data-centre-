@@ -41,7 +41,7 @@ for token in (
     "X-Testagram-Event-Digest", "X-Testagram-Signature", "X-Testagram-Ack-Signature",
     "active_key_id", "lease_generation", "MAX_ATTEMPTS", "Retry-After",
     "serviceEventOutboxMetrics", "purgeAcknowledgedServiceEvents",
-    "correlation_id: string", "event.version !== 1", "CORRELATION.test(event.correlation_id)",
+    "correlation_id: string", "event.version !== 1", "CORRELATION.test(event.correlation_id)", "const ID = /^evt_[a-f0-9]{32}$/",
     "const EVENT_TYPES = new Set", "function validEventData", "!EVENT_TYPES.has(event.type)",
 ):
     if token not in outbox and token not in worker:
