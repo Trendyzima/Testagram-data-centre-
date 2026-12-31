@@ -60,7 +60,7 @@ if "dispatchServiceEventOutbox(e.DB,e)" not in worker:
 
 # The VPS journal accepts only explicit operation-specific commands. It must
 # never become a D1 client, SQL mirror, identity or payment authority.
-for token in ('case "reaction.set.v1":', 'case "blogger.blogs.reconcile.v1":',
+for token in ('case "reaction.set.v1":', 'case "blogger.blogs.reconcile.v1":', 'case "blogger.blog.sync.v1":',
               "maxCommands      = 1000", "maxStateBytes    = 16 << 20",
               "maxBodyBytes     = 64 * 1024", "maxNonces        = 2000",
               "leaseDuration    = 2 * time.Minute", "commandRetention = 7 * 24 * time.Hour",
@@ -74,11 +74,11 @@ for token in ("if n.ExpiresAt > nonceCutoff", 'c.Status == "applied" || c.Status
 for forbidden in ('database/sql', 'D1Database', 'wrangler d1', "DATABASE_URL"):
     if forbidden in journal:
         fail("VPS journal contains prohibited D1/SQL authority marker: " + forbidden)
-for token in ("reaction.set.v1", "blogger.blogs.reconcile.v1", "not a product API",
+for token in ("reaction.set.v1", "blogger.blogs.reconcile.v1", "blogger.blog.sync.v1", "not a product API",
               "never connects to D1", "never executes SQL"):
     if token not in journal_readme:
         fail("journal operation boundary documentation missing: " + token)
-if "all other write operations remain fail-closed" not in continuity_doc:
+if "all other write operations remain fail-closed" not in continuity_doc.lower():
     fail("unapproved write operations are not explicitly fail-closed")
 
 # Quota failback requires fresh exact evidence, a new provider window, healthy
@@ -129,4 +129,4 @@ for forbidden in ("production deployment target", "database authority", "durable
     if forbidden not in dc_boundary:
         fail("Data Centre must explicitly disclaim: " + forbidden)
 
-print("PASS: Main D1 event outbox, authenticated consumer delivery, two operation-scoped VPS journal commands, quota failback proof, API lifecycle events and Data Centre supporting-only boundaries conform.")
+print("PASS: Main D1 event outbox, authenticated consumer delivery, three operation-scoped VPS journal commands, quota failback proof, API lifecycle events and Data Centre supporting-only boundaries conform.")
