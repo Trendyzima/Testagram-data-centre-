@@ -3,6 +3,7 @@
 from pathlib import Path
 import json
 import os
+import re
 import sys
 
 
@@ -97,6 +98,19 @@ required_events = {
 missing = sorted(required_events - event_types)
 if missing:
     fail("API lifecycle event schema is missing: " + ", ".join(missing))
+local_event_block = re.search(r"const EVENT_TYPES = new Set\\(\\[([\\s\\S]*?)\\]\\);", outbox)
+if not local_event_block:
+    fail("Main outbox event type allowlist is missing")
+local_event_types = set(re.findall(r'"([^"]+)"', local_event_block.group(1)))
+if local_event_types != event_types:
+    fail("Main outbox event type allowlist differs from the canonical API schema")
+local_data_block = re.search(r"function validEventData\\(.*?\\n}", outbox, re.S)
+if not local_data_block:
+    fail("Main outbox metadata validator is missing")
+local_data_keys = set(re.findall(r'case "([^"]+)":', local_data_block.group(0)))
+api_data_keys = set(api_schema.get("properties", {}).get("data", {}).get("properties", {}).keys())
+if local_data_keys != api_data_keys:
+    fail("Main outbox metadata allowlist differs from the canonical API schema")
 
 # Data Centre is a supporting-only conformance organ, never a second runtime.
 for token in ("supporting conformance organ", "does not own a product runtime",
