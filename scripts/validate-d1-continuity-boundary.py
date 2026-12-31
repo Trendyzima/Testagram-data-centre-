@@ -98,16 +98,18 @@ required_events = {
 missing = sorted(required_events - event_types)
 if missing:
     fail("API lifecycle event schema is missing: " + ", ".join(missing))
-local_event_block = re.search(r"const EVENT_TYPES = new Set\\(\\[([\\s\\S]*?)\\]\\);", outbox)
-if not local_event_block:
+event_start = outbox.find("const EVENT_TYPES = new Set([")
+event_end = outbox.find("]);", event_start)
+if event_start < 0 or event_end < 0:
     fail("Main outbox event type allowlist is missing")
-local_event_types = set(re.findall(r'"([^"]+)"', local_event_block.group(1)))
+local_event_types = set(re.findall(r'"([^"]+)"', outbox[event_start:event_end]))
 if local_event_types != event_types:
     fail("Main outbox event type allowlist differs from the canonical API schema")
-local_data_block = re.search(r"function validEventData\\(.*?\\n}", outbox, re.S)
-if not local_data_block:
+data_start = outbox.find("function validEventData(")
+data_end = outbox.find("\n}\n", data_start)
+if data_start < 0 or data_end < 0:
     fail("Main outbox metadata validator is missing")
-local_data_keys = set(re.findall(r'case "([^"]+)":', local_data_block.group(0)))
+local_data_keys = set(re.findall(r'case "([^"]+)":', outbox[data_start:data_end]))
 api_data_keys = set(api_schema.get("properties", {}).get("data", {}).get("properties", {}).keys())
 if local_data_keys != api_data_keys:
     fail("Main outbox metadata allowlist differs from the canonical API schema")
