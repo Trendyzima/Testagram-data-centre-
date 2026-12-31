@@ -48,7 +48,7 @@ The supporting conformance suite also verifies the current write-continuity boun
 
 - Main's D1-backed service-event outbox, signed per-consumer delivery, digest-bound acknowledgments, lease fencing, retry ceiling, pending age, queue pressure, retry/dead-letter counts and acknowledgment failure metrics.
 - Outbox retention: acknowledged event payloads are eligible for cleanup after seven days; dead-letter delivery records are retained for 30 days; pending, retrying and leased events are never silently evicted.
-- The Backend journal's explicit reaction and Blogger reconciliation allowlist, durable bounds and prohibition on direct D1/SQL access.
+- The Backend journal's three-operation reaction, Blogger reconciliation and owner-scoped Blogger sync allowlist; Main-encrypted first-time grant ciphertext; separate Cloudflare Access credentials with timestamp/nonce replay protection; bounded public-only snapshots; and prohibition on direct D1/SQL access.
 - Quota failback proof requiring fresh exact evidence, a new provider window, healthy primary probes and completed reconciliation; a clock rollover alone is insufficient.
 - The API lifecycle event registry for Blogger reconciliation, D1 quota, VPS journal, replay and failback observations.
 - Data Centre's continuing role as an offline, read-only conformance participant rather than a product runtime or second data authority.
