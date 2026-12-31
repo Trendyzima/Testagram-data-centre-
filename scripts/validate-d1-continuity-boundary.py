@@ -42,14 +42,14 @@ for token in (
     "X-Testagram-Event-Digest", "X-Testagram-Signature", "X-Testagram-Ack-Signature",
     "active_key_id", "lease_generation", "MAX_ATTEMPTS", "Retry-After",
     "serviceEventOutboxMetrics", "purgeAcknowledgedServiceEvents",
-    "correlation_id: string", "event.version !== 1", "CORRELATION.test(event.correlation_id)", "const ID = /^evt_[a-f0-9]{32}$/",
+    "correlation_id: string", "event.version !== 1", "CORRELATION.test(event.correlation_id)", "const ID = /^evt_[a-f0-9]{32}$/", "now - 30 * 86400", "terminal_at<=?",
     "const EVENT_TYPES = new Set", "function validEventData", "!EVENT_TYPES.has(event.type)",
 ):
     if token not in outbox and token not in worker:
         fail("Main outbox invariant missing: " + token)
 for token in (
     "CREATE TABLE IF NOT EXISTS platform_service_events",
-    "CREATE TABLE IF NOT EXISTS platform_service_event_deliveries",
+    "CREATE TABLE IF NOT EXISTS platform_service_event_deliveries", "terminal_at INTEGER",
     "idx_platform_service_event_delivery_due",
     "idx_platform_service_event_delivery_lease",
 ):
