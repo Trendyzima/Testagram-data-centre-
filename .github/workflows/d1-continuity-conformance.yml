@@ -29,21 +29,21 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: Trendyzima/blogger-and-GitHub-
-          ref: feat/general-service-event-outbox-20261231
+          ref: 7e536b2c02cfc064b10f5febcaef666ea12b2015
           path: main-source
           persist-credentials: false
       - name: Checkout bounded Backend journal source (read-only)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: Trendyzima/Testagram-backend-
-          ref: main
+          ref: cc12b68e5b13520244459a2c395a94a24a9274e9
           path: backend-source
           persist-credentials: false
       - name: Checkout canonical API lifecycle contract (read-only)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: Trendyzima/testagram-api
-          ref: main
+          ref: aeb60fc2ef7e5018c068fc1fbd0d3d1832a1920a
           path: api-contracts
           persist-credentials: false
       - name: Verify D1, journal, failback and Data Centre boundaries
