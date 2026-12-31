@@ -62,9 +62,15 @@ if "dispatchServiceEventOutbox(e.DB,e)" not in worker:
 # never become a D1 client, SQL mirror, identity or payment authority.
 for token in ('case "reaction.set.v1":', 'case "blogger.blogs.reconcile.v1":',
               "maxCommands      = 1000", "maxStateBytes    = 16 << 20",
-              "maxBodyBytes     = 64 * 1024", "func (s *journalStore) submit"):
+              "maxBodyBytes     = 64 * 1024", "maxNonces        = 2000",
+              "leaseDuration    = 2 * time.Minute", "commandRetention = 7 * 24 * time.Hour",
+              "nonceRetention   = 10 * time.Minute", "func pruneState", "func (s *journalStore) submit"):
     if token not in journal:
         fail("bounded VPS journal invariant missing: " + token)
+for token in ("if n.ExpiresAt > nonceCutoff", 'c.Status == "applied" || c.Status == "rejected"', "c.UpdatedAt < commandCutoff", "never silently drops accepted pending commands"):
+    if token not in journal and token not in journal_readme:
+        fail("journal retention invariant missing: " + token)
+
 for forbidden in ('database/sql', 'D1Database', 'wrangler d1', "DATABASE_URL"):
     if forbidden in journal:
         fail("VPS journal contains prohibited D1/SQL authority marker: " + forbidden)
