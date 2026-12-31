@@ -1,0 +1,54 @@
+name: D1 continuity conformance
+on:
+  pull_request:
+    paths:
+      - "scripts/validate-d1-continuity-boundary.py"
+      - "docs/DATA_CENTRE_INTEGRATION.md"
+      - ".github/workflows/d1-continuity-conformance.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/validate-d1-continuity-boundary.py"
+      - "docs/DATA_CENTRE_INTEGRATION.md"
+      - ".github/workflows/d1-continuity-conformance.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-boundaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Data Centre conformance source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Checkout Main runtime source (read-only)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Trendyzima/blogger-and-GitHub-
+          ref: main
+          path: main-source
+          persist-credentials: false
+      - name: Checkout bounded Backend journal source (read-only)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Trendyzima/Testagram-backend-
+          ref: main
+          path: backend-source
+          persist-credentials: false
+      - name: Checkout canonical API lifecycle contract (read-only)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Trendyzima/testagram-api
+          ref: main
+          path: api-contracts
+          persist-credentials: false
+      - name: Verify D1, journal, failback and Data Centre boundaries
+        env:
+          MAIN_SOURCE_ROOT: main-source
+          BACKEND_SOURCE_ROOT: backend-source
+          API_CONTRACT_ROOT: api-contracts
+        run: python3 scripts/validate-d1-continuity-boundary.py
