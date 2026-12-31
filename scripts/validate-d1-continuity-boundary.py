@@ -37,7 +37,7 @@ dc_boundary = read(data_centre, "docs/DATA_CENTRE_INTEGRATION.md")
 # Main is the only product authority. The outbox is durable in D1 and event
 # admission is paired with the relevant D1 mutation, not a queue-only write.
 for token in (
-    "admitServiceEvent", "dispatchServiceEventOutbox", "blogger.blogs.reconcile.applied",
+    "admitServiceEvent", "dispatchServiceEventOutbox", "blogger.post.published", "blogger.blogs.reconcile.applied",
     "X-Testagram-Event-Digest", "X-Testagram-Signature", "X-Testagram-Ack-Signature",
     "active_key_id", "lease_generation", "MAX_ATTEMPTS", "Retry-After",
     "serviceEventOutboxMetrics", "purgeAcknowledgedServiceEvents",
