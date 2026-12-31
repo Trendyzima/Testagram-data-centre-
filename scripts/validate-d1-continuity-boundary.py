@@ -32,6 +32,20 @@ journal_readme = read(backend, "cmd/d1-journal/README.md")
 continuity_doc = read(backend, "deploy/d1-continuity.md")
 quota_policy = read(backend, "internal/quota/policy.go")
 api_schema = json.loads(read(api, "contracts/events/platform-service-webhook-v1.schema.json"))
+journal_contract = read(api, "contracts/internal/openapi/d1-journal-v1.yaml")
+for token in ("reaction.set.v1", "blogger.blogs.reconcile.v1", "blogger.blog.sync.v1",
+              "encrypted_refresh_token", "CF-Access-Client-Id", "CF-Access-Client-Secret",
+              "X-Testagram-Nonce", "/v1/continuity/public-snapshots/put",
+              "/v1/continuity/public-snapshots/get", "/v1/continuity/quota-signal"):
+    if token not in journal_contract:
+        fail("canonical D1 journal contract is missing: " + token)
+if "X-Testagram-Signature" in journal_contract or "TestagramHmacSignature" in journal_contract:
+    fail("canonical D1 journal contract retains retired HMAC authentication")
+main_journal = read(main, "worker/d1-journal.ts")
+for token in ("blogger.blog.sync.v1", "encrypted_refresh_token", "CF-Access-Client-Id",
+              "CF-Access-Client-Secret", "X-Testagram-Nonce", "BLUESKI_ACTIONS_WEBHOOK_TOKEN"):
+    if token not in main_journal:
+        fail("Main D1 continuity implementation is missing: " + token)
 dc_readme = read(data_centre, "README.md")
 dc_boundary = read(data_centre, "docs/DATA_CENTRE_INTEGRATION.md")
 
@@ -60,11 +74,15 @@ if "dispatchServiceEventOutbox(e.DB,e)" not in worker:
 
 # The VPS journal accepts only explicit operation-specific commands. It must
 # never become a D1 client, SQL mirror, identity or payment authority.
-for token in ('case "reaction.set.v1":', 'case "blogger.blogs.reconcile.v1":',
+for token in ('case "reaction.set.v1":', 'case "blogger.blogs.reconcile.v1":', 'case "blogger.blog.sync.v1":',
+              "encrypted_refresh_token", "CF-Access-Client-Id", "CF-Access-Client-Secret",
+              "X-Testagram-Timestamp", "X-Testagram-Nonce",
               "maxCommands      = 1000", "maxStateBytes    = 16 << 20",
               "maxBodyBytes     = 64 * 1024", "maxNonces        = 2000",
               "leaseDuration    = 2 * time.Minute", "commandRetention = 7 * 24 * time.Hour",
-              "nonceRetention   = 10 * time.Minute", "func pruneState", "func (s *journalStore) submit"):
+              "nonceRetention   = 10 * time.Minute", "func pruneState", "func (s *journalStore) submit",
+              "/v1/continuity/public-snapshots/put", "/v1/continuity/public-snapshots/get",
+              "/v1/continuity/quota-signal"):
     if token not in journal:
         fail("bounded VPS journal invariant missing: " + token)
 for token in ("if n.ExpiresAt > nonceCutoff", 'c.Status == "applied" || c.Status == "rejected"', "c.UpdatedAt < commandCutoff", "never silently drops accepted pending commands"):
@@ -74,12 +92,17 @@ for token in ("if n.ExpiresAt > nonceCutoff", 'c.Status == "applied" || c.Status
 for forbidden in ('database/sql', 'D1Database', 'wrangler d1', "DATABASE_URL"):
     if forbidden in journal:
         fail("VPS journal contains prohibited D1/SQL authority marker: " + forbidden)
-for token in ("reaction.set.v1", "blogger.blogs.reconcile.v1", "not a product API",
-              "never connects to D1", "never executes SQL"):
+for token in ("reaction.set.v1", "blogger.blogs.reconcile.v1", "blogger.blog.sync.v1",
+              "Main-encrypted refresh-token ciphertext", "Cloudflare Access service-token pair",
+              "public-only", "not a product API", "never connects to D1", "never executes SQL"):
     if token not in journal_readme:
         fail("journal operation boundary documentation missing: " + token)
 if "all other write operations remain fail-closed" not in continuity_doc:
     fail("unapproved write operations are not explicitly fail-closed")
+if "D1_JOURNAL_HMAC_KEY" in journal_readme or "HMAC-SHA256 request signature" in journal_readme:
+    fail("D1 journal documentation still describes the retired HMAC authentication scheme.")
+if "CLOUDFLARE_TUNNEL_TOKEN" in continuity_doc or "VIDEO_INGEST_HMAC_KEY" in continuity_doc:
+    fail("Backend continuity documentation still references retired tunnel or video-ingest credentials.")
 
 # Quota failback requires fresh exact evidence, a new provider window, healthy
 # probes and completed reconciliation; clock-based failback is prohibited.
@@ -129,4 +152,4 @@ for forbidden in ("production deployment target", "database authority", "durable
     if forbidden not in dc_boundary:
         fail("Data Centre must explicitly disclaim: " + forbidden)
 
-print("PASS: Main D1 event outbox, authenticated consumer delivery, two operation-scoped VPS journal commands, quota failback proof, API lifecycle events and Data Centre supporting-only boundaries conform.")
+print("PASS: Main D1 event outbox, three operation-scoped VPS journal commands, Access authentication, quota failback proof, API lifecycle events and Data Centre supporting-only boundaries conform.")
