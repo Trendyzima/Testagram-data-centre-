@@ -46,7 +46,7 @@ These remain available for forensic comparison. The media service, standalone vi
 
 The supporting conformance suite also verifies the current write-continuity boundary across the owning repositories:
 
-- Main's D1-backed service-event outbox, signed per-consumer delivery, digest-bound acknowledgments, lease fencing, retry ceiling and operational metrics.
+- Main's D1-backed service-event outbox, signed per-consumer delivery, digest-bound acknowledgments, lease fencing, retry ceiling, pending age, queue pressure, retry/dead-letter counts and acknowledgment failure metrics.
 - Outbox retention: acknowledged event payloads are eligible for cleanup after seven days; dead-letter delivery records are retained for 30 days; pending, retrying and leased events are never silently evicted.
 - The Backend journal's explicit reaction and Blogger reconciliation allowlist, durable bounds and prohibition on direct D1/SQL access.
 - Quota failback proof requiring fresh exact evidence, a new provider window, healthy primary probes and completed reconciliation; a clock rollover alone is insufficient.
