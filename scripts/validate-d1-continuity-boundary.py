@@ -78,7 +78,7 @@ for token in ("reaction.set.v1", "blogger.blogs.reconcile.v1", "blogger.blog.syn
               "never connects to D1", "never executes SQL"):
     if token not in journal_readme:
         fail("journal operation boundary documentation missing: " + token)
-if "all other write operations remain fail-closed" not in continuity_doc:
+if "all other write operations remain fail-closed" not in continuity_doc.lower():
     fail("unapproved write operations are not explicitly fail-closed")
 
 # Quota failback requires fresh exact evidence, a new provider window, healthy
