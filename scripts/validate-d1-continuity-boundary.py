@@ -39,11 +39,13 @@ for token in ("reaction.set.v1", "blogger.blogs.reconcile.v1", "blogger.blog.syn
               "/v1/continuity/public-snapshots/get", "/v1/continuity/quota-signal"):
     if token not in journal_contract:
         fail("canonical D1 journal contract is missing: " + token)
-if "X-Testagram-Signature" in journal_contract or "TestagramHmacSignature" in journal_contract:
-    fail("canonical D1 journal contract retains retired HMAC authentication")
+for token in ("HMAC-SHA256", "X-Testagram-Signature", "D1_JOURNAL_HMAC_KEY"):
+    if token not in journal_contract:
+        fail("canonical D1 journal contract is missing layered HMAC authentication: " + token)
 main_journal = read(main, "worker/d1-journal.ts")
 for token in ("blogger.blog.sync.v1", "encrypted_refresh_token", "CF-Access-Client-Id",
-              "CF-Access-Client-Secret", "X-Testagram-Nonce", "BLUESKI_ACTIONS_WEBHOOK_TOKEN"):
+              "CF-Access-Client-Secret", "X-Testagram-Nonce", "X-Testagram-Signature",
+              "D1_JOURNAL_HMAC_KEY", "BLUESKI_ACTIONS_WEBHOOK_TOKEN"):
     if token not in main_journal:
         fail("Main D1 continuity implementation is missing: " + token)
 dc_readme = read(data_centre, "README.md")
@@ -99,10 +101,14 @@ for token in ("reaction.set.v1", "blogger.blogs.reconcile.v1", "blogger.blog.syn
         fail("journal operation boundary documentation missing: " + token)
 if "all other write operations remain fail-closed" not in continuity_doc.lower():
     fail("unapproved write operations are not explicitly fail-closed")
-if "D1_JOURNAL_HMAC_KEY" in journal_readme or "HMAC-SHA256 request signature" in journal_readme:
-    fail("D1 journal documentation still describes the retired HMAC authentication scheme.")
-if "CLOUDFLARE_TUNNEL_TOKEN" in continuity_doc or "VIDEO_INGEST_HMAC_KEY" in continuity_doc:
-    fail("Backend continuity documentation still references retired tunnel or video-ingest credentials.")
+for token in ("D1_JOURNAL_HMAC_KEY_FILE", "HMAC-SHA256 request signature"):
+    if token not in journal_readme:
+        fail("D1 journal documentation is missing layered HMAC authentication: " + token)
+for token in ("VIDEO_INGEST_HMAC_KEY", "D1_JOURNAL_HMAC_KEY"):
+    if token not in continuity_doc:
+        fail("Backend continuity documentation is missing separate service HMAC keys: " + token)
+if "CLOUDFLARE_TUNNEL_TOKEN" in continuity_doc:
+    fail("Backend continuity documentation still references retired tunnel credentials.")
 
 # Quota failback requires fresh exact evidence, a new provider window, healthy
 # probes and completed reconciliation; clock-based failback is prohibited.
