@@ -102,9 +102,9 @@ if "internal: true" not in private_network:
     fail("D1 journal Docker network must be internal-only")
 if "D1_JOURNAL_ALLOW_PRIVATE_NETWORK_BIND" not in journal_service or "true" not in journal_service:
     fail("D1 journal private bind must require explicit Compose opt-in")
-if "d1-journal-private" not in journal_service or "ports:" in journal_service:
+if "d1-journal-private" not in journal_service or "default" in journal_service or "ports:" in journal_service:
     fail("D1 journal must be private-network-only with no published host port")
-if "d1-journal-private" not in gateway_service or "default" not in gateway_service:
+if "d1-journal-private" not in gateway_service or "default" not in gateway_service or '"127.0.0.1:8788:8788"' not in gateway_service or 'D1_JOURNAL_UPSTREAM: "http://d1-journal:8791"' not in gateway_service or 'VIDEO_INGEST_UPSTREAM: "http://video-feed-ingest-app:8789"' not in gateway_service:
     fail("continuity gateway must be the only bridge between default and private journal networks")
 if "d1-journal-private" in video_service or "d1-journal-private" in tunnel_service:
     fail("video worker and tunnel must not join the private journal network")
