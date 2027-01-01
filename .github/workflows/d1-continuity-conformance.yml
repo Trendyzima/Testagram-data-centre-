@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: Trendyzima/blogger-and-GitHub-
-          ref: c3fc67cd5c23e51e843eb69512e7373715b4251b
+          ref: ec181f03f8b8bb45313b8db2d77b8d0603662c11
           path: main-source
           persist-credentials: false
       - name: Checkout bounded Backend journal source (read-only)
