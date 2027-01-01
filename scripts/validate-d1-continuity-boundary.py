@@ -19,6 +19,22 @@ def read(root: Path, relative: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def yaml_child_block(text: str, parent: str, child: str) -> str:
+    lines = text.splitlines()
+    parent_index = next((i for i, line in enumerate(lines) if line == f"{parent}:"), None)
+    if parent_index is None:
+        fail(f"Compose file is missing top-level {parent}: section")
+    child_index = next((i for i in range(parent_index + 1, len(lines)) if lines[i] == f"  {child}:"), None)
+    if child_index is None:
+        fail(f"Compose {parent}: section is missing {child}:")
+    end = len(lines)
+    for i in range(child_index + 1, len(lines)):
+        if re.match(r"^  [A-Za-z0-9_.-]+:\s*$", lines[i]) or (lines[i] and not lines[i].startswith(" ")):
+            end = i
+            break
+    return "\n".join(lines[child_index:end])
+
+
 main = Path(os.environ.get("MAIN_SOURCE_ROOT", "testagram-source")).resolve()
 backend = Path(os.environ.get("BACKEND_SOURCE_ROOT", "backend-source")).resolve()
 api = Path(os.environ.get("API_CONTRACT_ROOT", "api-contracts")).resolve()
@@ -30,6 +46,12 @@ migration = read(main, "worker/migrations/20261231_platform_service_event_outbox
 journal = read(backend, "cmd/d1-journal/main.go")
 journal_readme = read(backend, "cmd/d1-journal/README.md")
 continuity_doc = read(backend, "deploy/d1-continuity.md")
+compose = read(backend, "docker-compose.yml")
+journal_service = yaml_child_block(compose, "services", "d1-journal")
+gateway_service = yaml_child_block(compose, "services", "video-feed-ingest")
+video_service = yaml_child_block(compose, "services", "video-feed-ingest-app")
+tunnel_service = yaml_child_block(compose, "services", "cloudflared")
+private_network = yaml_child_block(compose, "networks", "d1-journal-private")
 quota_policy = read(backend, "internal/quota/policy.go")
 api_schema = json.loads(read(api, "contracts/events/platform-service-webhook-v1.schema.json"))
 journal_contract = read(api, "contracts/internal/openapi/d1-journal-v1.yaml")
@@ -74,6 +96,20 @@ for token in (
         fail("D1 outbox migration invariant missing: " + token)
 if "dispatchServiceEventOutbox(e.DB,e)" not in worker:
     fail("Main scheduled Worker does not dispatch the bounded outbox")
+
+# The journal is reachable only through the private continuity gateway.
+if "internal: true" not in private_network:
+    fail("D1 journal Docker network must be internal-only")
+if "D1_JOURNAL_ALLOW_PRIVATE_NETWORK_BIND" not in journal_service or "true" not in journal_service:
+    fail("D1 journal private bind must require explicit Compose opt-in")
+if "d1-journal-private" not in journal_service or "default" in journal_service or "ports:" in journal_service:
+    fail("D1 journal must be private-network-only with no published host port")
+if "d1-journal-private" not in gateway_service or "default" not in gateway_service or '"127.0.0.1:8788:8788"' not in gateway_service or 'D1_JOURNAL_UPSTREAM: "http://d1-journal:8791"' not in gateway_service or 'VIDEO_INGEST_UPSTREAM: "http://video-feed-ingest-app:8789"' not in gateway_service:
+    fail("continuity gateway must be the only bridge between default and private journal networks")
+if "d1-journal-private" in video_service or "d1-journal-private" in tunnel_service:
+    fail("video worker and tunnel must not join the private journal network")
+if "/data/blueski-d1-journal" not in journal_service or "/var/lib/blueski-d1-journal" not in journal_service:
+    fail("D1 journal must use its dedicated persistent state volume")
 
 # The VPS journal accepts only explicit operation-specific commands. It must
 # never become a D1 client, SQL mirror, identity or payment authority.
@@ -158,4 +194,4 @@ for forbidden in ("production deployment target", "database authority", "durable
     if forbidden not in dc_boundary:
         fail("Data Centre must explicitly disclaim: " + forbidden)
 
-print("PASS: Main D1 event outbox, three operation-scoped VPS journal commands, dual-layer HMAC and Access authentication, quota failback proof, API lifecycle events and Data Centre supporting-only boundaries conform.")
+print("PASS: Main D1 event outbox, three operation-scoped VPS journal commands, private gateway-only Docker network, dual-layer HMAC and Access authentication, quota failback proof, API lifecycle events and Data Centre supporting-only boundaries conform.")

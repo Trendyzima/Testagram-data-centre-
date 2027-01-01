@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: Trendyzima/Testagram-backend-
-          ref: 9e82092e20fe35deccd5103417f22c1057f64be7
+          ref: d007497138ab4d8bd34f0441d7f8dbb1465de567
           path: backend-source
           persist-credentials: false
       - name: Checkout canonical API lifecycle contract (read-only)
