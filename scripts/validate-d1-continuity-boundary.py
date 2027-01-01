@@ -29,7 +29,7 @@ def yaml_child_block(text: str, parent: str, child: str) -> str:
         fail(f"Compose {parent}: section is missing {child}:")
     end = len(lines)
     for i in range(child_index + 1, len(lines)):
-        if re.match(r"^  [A-Za-z0-9_.-]+:\\s*$", lines[i]) or (lines[i] and not lines[i].startswith(" ")):
+        if re.match(r"^  [A-Za-z0-9_.-]+:\s*$", lines[i]) or (lines[i] and not lines[i].startswith(" ")):
             end = i
             break
     return "\n".join(lines[child_index:end])
