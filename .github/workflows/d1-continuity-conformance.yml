@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: Trendyzima/blogger-and-GitHub-
-          ref: cc22974448da8306f260a430d37d04045fda96e3
+          ref: ec181f03f8b8bb45313b8db2d77b8d0603662c11
           path: main-source
           persist-credentials: false
       - name: Checkout bounded Backend journal source (read-only)
@@ -43,7 +43,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: Trendyzima/testagram-api
-          ref: 17880a7da16a2f635831c9d0bad0e5ee06d554f1
+          ref: c3565c6b0b4ac6b0077acf5fb70502e7297279b0
           path: api-contracts
           persist-credentials: false
       - name: Verify D1, journal, failback and Data Centre boundaries
