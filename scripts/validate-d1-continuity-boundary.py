@@ -39,11 +39,14 @@ for token in ("reaction.set.v1", "blogger.blogs.reconcile.v1", "blogger.blog.syn
               "/v1/continuity/public-snapshots/get", "/v1/continuity/quota-signal"):
     if token not in journal_contract:
         fail("canonical D1 journal contract is missing: " + token)
-if "X-Testagram-Signature" in journal_contract or "TestagramHmacSignature" in journal_contract:
-    fail("canonical D1 journal contract retains retired HMAC authentication")
+if ("X-Testagram-Signature" not in journal_contract or
+    "HMAC-SHA256" not in journal_contract or
+    "TestagramSignature" not in journal_contract):
+    fail("canonical D1 journal contract must require HMAC-SHA256 request signatures")
 main_journal = read(main, "worker/d1-journal.ts")
 for token in ("blogger.blog.sync.v1", "encrypted_refresh_token", "CF-Access-Client-Id",
-              "CF-Access-Client-Secret", "X-Testagram-Nonce", "BLUESKI_ACTIONS_WEBHOOK_TOKEN"):
+              "CF-Access-Client-Secret", "X-Testagram-Nonce", "X-Testagram-Signature",
+              "D1_JOURNAL_HMAC_KEY", 'crypto.subtle.sign("HMAC"', "BLUESKI_ACTIONS_WEBHOOK_TOKEN"):
     if token not in main_journal:
         fail("Main D1 continuity implementation is missing: " + token)
 dc_readme = read(data_centre, "README.md")
@@ -76,7 +79,8 @@ if "dispatchServiceEventOutbox(e.DB,e)" not in worker:
 # never become a D1 client, SQL mirror, identity or payment authority.
 for token in ('case "reaction.set.v1":', 'case "blogger.blogs.reconcile.v1":', 'case "blogger.blog.sync.v1":',
               "encrypted_refresh_token", "CF-Access-Client-Id", "CF-Access-Client-Secret",
-              "X-Testagram-Timestamp", "X-Testagram-Nonce",
+              "X-Testagram-Timestamp", "X-Testagram-Nonce", "X-Testagram-Signature",
+              "D1_JOURNAL_HMAC_KEY", "hmac.New(sha256.New",
               "maxCommands      = 1000", "maxStateBytes    = 16 << 20",
               "maxBodyBytes     = 64 * 1024", "maxNonces        = 2000",
               "leaseDuration    = 2 * time.Minute", "commandRetention = 7 * 24 * time.Hour",
@@ -94,15 +98,17 @@ for forbidden in ('database/sql', 'D1Database', 'wrangler d1', "DATABASE_URL"):
         fail("VPS journal contains prohibited D1/SQL authority marker: " + forbidden)
 for token in ("reaction.set.v1", "blogger.blogs.reconcile.v1", "blogger.blog.sync.v1",
               "Main-encrypted refresh-token ciphertext", "Cloudflare Access service-token pair",
-              "public-only", "not a product API", "never connects to D1", "never executes SQL"):
+              "D1_JOURNAL_HMAC_KEY", "HMAC-SHA256", "public-only", "not a product API",
+              "never connects to D1", "never executes SQL"):
     if token not in journal_readme:
         fail("journal operation boundary documentation missing: " + token)
 if "all other write operations remain fail-closed" not in continuity_doc.lower():
     fail("unapproved write operations are not explicitly fail-closed")
-if "D1_JOURNAL_HMAC_KEY" in journal_readme or "HMAC-SHA256 request signature" in journal_readme:
-    fail("D1 journal documentation still describes the retired HMAC authentication scheme.")
-if "CLOUDFLARE_TUNNEL_TOKEN" in continuity_doc or "VIDEO_INGEST_HMAC_KEY" in continuity_doc:
-    fail("Backend continuity documentation still references retired tunnel or video-ingest credentials.")
+for token in ("D1_JOURNAL_HMAC_KEY", "VIDEO_INGEST_HMAC_KEY", "HMAC-SHA256"):
+    if token not in continuity_doc:
+        fail("Backend continuity documentation is missing scoped signed-authentication configuration: " + token)
+if "CLOUDFLARE_TUNNEL_TOKEN" in continuity_doc:
+    fail("Backend continuity documentation still references the retired tunnel token.")
 
 # Quota failback requires fresh exact evidence, a new provider window, healthy
 # probes and completed reconciliation; clock-based failback is prohibited.
@@ -152,4 +158,4 @@ for forbidden in ("production deployment target", "database authority", "durable
     if forbidden not in dc_boundary:
         fail("Data Centre must explicitly disclaim: " + forbidden)
 
-print("PASS: Main D1 event outbox, three operation-scoped VPS journal commands, Access authentication, quota failback proof, API lifecycle events and Data Centre supporting-only boundaries conform.")
+print("PASS: Main D1 event outbox, three operation-scoped VPS journal commands, dual-layer HMAC and Access authentication, quota failback proof, API lifecycle events and Data Centre supporting-only boundaries conform.")
