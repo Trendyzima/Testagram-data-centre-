@@ -2,7 +2,7 @@
 
 ## Role
 
-`Trendyzima/Testagram-data-centre-` is the tenth integrated organ in the new ten-repository Blueski/Testagram platform. It owns supporting data-lifecycle and resilience-conformance work: retention, expiry, deletion, recovery, privacy, resource-boundary and prohibited-runtime fixtures. The platform is greenfield; no legacy service or data is imported. Data Centre is not a product runtime, independent data centre, API server, database authority, identity authority, durable media origin, or production deployment target.
+`Trendyzima/Testagram-data-centre-` is auxiliary read-only conformance support outside the ten authoritative repositories in the Blueski/Testagram platform. It owns supporting data-lifecycle and resilience-conformance work: retention, expiry, deletion, recovery, privacy, resource-boundary and prohibited-runtime fixtures. The platform is greenfield; no legacy service or data is imported. Data Centre is not a product runtime, independent data centre, API server, database authority, identity authority, durable media origin, or production deployment target.
 
 ## Approved platform boundaries
 
@@ -12,13 +12,13 @@
 - The only permitted VPS role is the separately owned temporary video-feed ingestion/injection and staging worker in `Trendyzima/Testagram-backend-`: metadata-only, bounded quotas/spool, maximum four-hour TTL, delete after Main acknowledgement, no durable media bytes, no general-purpose backend. Data Centre does not run or own that VPS worker.
 - Flutter consumes Main's reviewed API. Federation, CDN compatibility, ranking research and Community Notes remain separately owned by their core repositories.
 
-## How Data Centre is fused
+## How auxiliary conformance is consumed
 
-1. API contracts register Data Centre as the tenth integrated repository with a supporting conformance role.
-2. Actions Rank checks Data Centre using a full immutable commit SHA and read-only checkout. The Data Centre's own mesh receiver may write only its event-specific metadata acknowledgment to its own `testagram-mesh-acknowledgments` branch using its repository-scoped token; it cannot write source files, other repositories, production state or secrets.
+1. API contracts list Data Centre separately as auxiliary conformance support; it is not one of the ten authoritative repositories.
+2. Actions Rank checks Data Centre using a full immutable commit SHA and read-only checkout. Data Centre has no mesh receiver, does not publish mesh events, does not write acknowledgments and cannot count toward ten-node acceptance.
 3. CI verifies retention/expiry/deletion/recovery/privacy/resource-boundary fixtures, proves archived infrastructure remains non-production and rejects activation of prohibited services.
 4. New capabilities are implemented cleanly in their designated owning organ against published contracts; historical services and databases are not transplanted.
-5. A fresh event must be accepted by all ten registered integration participants before the expanded CI mesh is described as complete.
+5. Ten-node acceptance is measured only across the ten authoritative platform repositories; this auxiliary repository is excluded.
 
 ## Historical source disposition
 
