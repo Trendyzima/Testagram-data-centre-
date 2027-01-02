@@ -1,8 +1,8 @@
-> **ARCHITECTURE STATUS — GREENFIELD SUPPORTING CONFORMANCE ORGAN (2026-12-26).** This repository is one of the ten integrated Blueski/Testagram organs. It owns offline data-lifecycle, retention, expiry, deletion, recovery, privacy and resource-boundary conformance. It does not own a product runtime, identity authority, database, durable media origin, hosting or VPS operations. The separately approved VPS role remains limited to temporary video-feed metadata ingestion/staging in `Trendyzima/Testagram-backend-`, with a maximum four-hour TTL; Data Centre does not host or control that worker. Main (`Trendyzima/blogger-and-GitHub-`) is the sole product runtime and Cloudflare/D1 authority; each member's own Blogger blog remains the durable media origin. This is a new platform: historical experiments in this repository are inert audit material, not source systems to copy, import, or deploy. Do not provision VPS/VMs, node agents, Compose stacks, HLS services, independent databases, media origins or production routes from archived files. GitHub Actions is the automation/conformance plane, not a persistent runtime. Google AI, where approved, is integrated through Main's secured server-side adapter.
+> **ARCHITECTURE STATUS — GREENFIELD SUPPORTING CONFORMANCE ORGAN (2026-12-26).** This repository is auxiliary conformance support outside the ten authoritative Blueski/Testagram organs. It owns offline data-lifecycle, retention, expiry, deletion, recovery, privacy and resource-boundary conformance. It does not own a product runtime, identity authority, database, durable media origin, hosting or VPS operations. The separately approved VPS role remains limited to temporary video-feed metadata ingestion/staging in `Trendyzima/Testagram-backend-`, with a maximum four-hour TTL; Data Centre does not host or control that worker. Main (`Trendyzima/blogger-and-GitHub-`) is the sole product runtime and Cloudflare/D1 authority; each member's own Blogger blog remains the durable media origin. This is a new platform: historical experiments in this repository are inert audit material, not source systems to copy, import, or deploy. Do not provision VPS/VMs, node agents, Compose stacks, HLS services, independent databases, media origins or production routes from archived files. GitHub Actions is the automation/conformance plane, not a persistent runtime. Google AI, where approved, is integrated through Main's secured server-side adapter.
 
-# Blueski/Testagram Data Centre — supporting conformance organ
+# Blueski/Testagram Data Centre — auxiliary conformance support (outside the ten)
 
-This repository supplies offline conformance fixtures and architecture-boundary checks for the new ten-organ platform. Historical infrastructure, storage, media-processing, notification, realtime, node-agent and operations experiments remain inert audit artifacts; they are not runtime dependencies or components to transplant into the new platform.
+This repository supplies offline conformance fixtures and architecture-boundary checks for the new ten-organ platform, but is not one of its ten authoritative organs. Historical infrastructure, storage, media-processing, notification, realtime, node-agent and operations experiments remain inert audit artifacts; they are not runtime dependencies or components to transplant into the new platform.
 
 ## Current platform ownership
 
@@ -29,14 +29,14 @@ Preserve historical source and archive artifacts as audit evidence, but do not t
 
 Do not transplant historical services or databases into the new platform. Implement new capabilities in their designated owning organ against the current API contracts. Any exception requires an explicit architecture decision; Main remains the sole product runtime owner.
 
-## Ten-repository integration
+## Auxiliary conformance integration (not a mesh organ)
 
-This repository is one of the ten integrated organs and is classified as the supporting conformance organ. It supplies offline conformance fixtures and source-boundary evidence through an immutable Actions Rank commit pin; its receiver writes only its own metadata acknowledgment. It is not a product runtime or a data-plane dependency.
+This repository is not one of the ten integrated organs. It is auxiliary, read-only conformance support outside the authoritative ten. Actions Rank may check its lifecycle and resource-boundary fixtures at an immutable commit, but it has no mesh receiver, does not publish mesh events, does not write acknowledgments, and does not count toward ten-node acceptance.
 
-- API registry: `Trendyzima/testagram-api` records all ten integrated repositories and identifies this organ's supporting conformance role.
+- API registry: `Trendyzima/testagram-api` records the exact ten authoritative repositories and separately lists this repository as auxiliary conformance support.
 - CI enforcement: `Trendyzima/actions-rank` checks this repository at a full immutable commit SHA and rejects activation of historical independent databases, media origins, realtime services, FFmpeg/HLS workers, node agents or deployment stacks.
 - Runtime extraction: compatible behavior must be re-specified in the API contracts and implemented by Main. Flutter consumes Main APIs; it never calls this repository directly.
-- Evidence: ten-of-ten controlled mesh receipts are CI conformance evidence only; they do not prove production event transport or live product operation.
+- Evidence: this repository's auxiliary conformance checks are separate from ten-of-ten mesh receipts and do not prove production event transport or live product operation.
 
 See [`docs/DATA_CENTRE_INTEGRATION.md`](docs/DATA_CENTRE_INTEGRATION.md) for the complete boundary and extraction policy.
 
