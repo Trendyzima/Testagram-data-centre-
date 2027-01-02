@@ -7,5 +7,5 @@ grep -Fq "Blogger binaries, Cloudflare metadata" docs/BLOGGER_CLOUDFLARE_MEDIA_B
 grep -Fq "Each creator's own connected Blogger blog stores the actual public image and video binaries." docs/BLOGGER_CLOUDFLARE_MEDIA_BOUNDARY.md
 grep -Fq "Cloudflare D1 stores metadata and references only" docs/BLOGGER_CLOUDFLARE_MEDIA_BOUNDARY.md
 grep -Fq "must not relay, transform, persist or cache playback bytes" docs/BLOGGER_CLOUDFLARE_MEDIA_BOUNDARY.md
-grep -Fq "tenth integrated supporting repository" docs/BLOGGER_CLOUDFLARE_MEDIA_BOUNDARY.md
+grep -Fq "auxiliary conformance support outside the ten authoritative repositories" docs/BLOGGER_CLOUDFLARE_MEDIA_BOUNDARY.md
 echo "Data Centre Blogger-binary / Cloudflare-metadata conformance: PASS"
