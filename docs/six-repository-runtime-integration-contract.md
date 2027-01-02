@@ -1,3 +1,5 @@
+> **HISTORICAL ARCHIVE — NOT THE CURRENT BLUESKI/TESTAGRAM ARCHITECTURE.** This document describes a superseded multi-runtime design. Its Backend, Data Centre, PostgreSQL/Neon, media-origin and runtime responsibilities are not current platform roles and must not be implemented or activated. The current architecture is exactly ten integrated repositories with Main as the sole production runtime and D1 as the primary durable platform data layer. See the current API ten-organ architecture and Main fusion contract.
+
 # Testagram seven-repository runtime integration contract
 
 Status: implementation and staging contract; not production cutover authorization.
