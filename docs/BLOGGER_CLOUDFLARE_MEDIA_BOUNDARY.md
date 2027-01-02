@@ -1,6 +1,6 @@
 # Blogger binaries, Cloudflare metadata — Data Centre conformance boundary
 
-**Repository role:** tenth integrated supporting repository. This repository supplies historical source inventory and offline lifecycle, retention, deletion, recovery, privacy and resource-boundary conformance. It is not a production runtime.
+**Repository role:** auxiliary conformance support outside the ten authoritative repositories. This repository supplies historical source inventory and offline lifecycle, retention, deletion, recovery, privacy and resource-boundary conformance. It is not a production runtime.
 
 ## Current approved media authority
 
